@@ -868,6 +868,8 @@ def serve() -> None:
                                 player.quran_timer.start()
                             elif action == "quran_timer_cancel":
                                 player.quran_timer.cancel()
+                            elif action == "quran_timer_reset":
+                                player.quran_timer.reset()
                             else:
                                 raise ValueError(f"Unknown action: {action!r}")
                             quran_status = player.quran_status()

@@ -60,7 +60,7 @@ Reference: [labwc virtual output actions](https://labwc.github.io/labwc-actions.
 
 ## Main screen layout
 
-The main screen is a touch-accessible dashboard with sub-screens opened by touching their respective areas. It must also provide visible navigation buttons or links so that swipe is not the only navigation method.
+The main screen is a touch-accessible dashboard with secondary controls opened as popups by touching their respective areas. It must also provide visible controls so that swipe is not the only navigation method.
 
 ### Upper area: clock, calendars, and weather
 
@@ -73,7 +73,7 @@ The upper area shows:
 - a weather icon occupying the height of the weather block;
 - current temperature and short condition text beside the icon.
 
-Touching the weather block opens the weather screen with today’s hourly forecast.
+Touching the weather block opens a centered popup covering 80% of the dashboard's width and height. The dashboard remains visible underneath. The popup shows current conditions and up to 24 hourly forecasts starting with the current hour, including the following day when applicable. It uses `WeatherIcon.qml` for both current and hourly weather, offers a refresh button beside the last-update time, and can be closed without leaving the dashboard.
 
 ### Prayer area
 
@@ -90,9 +90,9 @@ Add the prayer-volume icon at the left of the next-prayer countdown. Touching it
 
 The lower area shows the current Qur’an album/reciter, sura/track name, playback state, and album artwork or a deterministic placeholder when artwork is unavailable. It does not show the full playback control set on the main screen.
 
-User-approved revision: the main screen also shows Previous, Play/Pause and Next controls, with the elapsed and total track time in small text directly beneath them. The main-screen timer button starts or cancels the configured timer; the timer duration is set on the Qur'an track-control screen.
+The main screen shows Previous, Play/Pause and Next controls, with the elapsed and total track time beneath them. The timer button starts or cancels the configured timer; its adjacent gear opens the timer settings popup. The Qur'an volume button opens a separate volume popup.
 
-Touching the artwork or Qur’an summary opens the Qur’an screen. The main screen must continue to show the selected album and sura after navigation.
+Touching the artwork or Qur’an summary opens the Qur’an selection popup. The main screen continues to show the selected album and sura underneath.
 
 ## Qur’an folder and playback workflow
 
@@ -126,7 +126,7 @@ The implementation must:
 7. persist the last selected album, track, and playback position in a small config/state file;
 8. rescan on startup and on explicit refresh, without interrupting current playback unless the selected file disappears.
 
-The Qur’an track-control screen must provide two dropdowns: the first lists immediate folders under the configured Qur'an root (for example `Al-Husary - Hafs`); the second lists tracks in the selected folder. It provides sliding hour and minute controls to set the stop-timer duration, the Qur'an-volume control, and a Refresh button to rescan folders and tracks. Playback controls are on the main screen. One tap on Previous restarts the current track; a double tap within a defined short interval selects and plays the previous track. Next selects and plays the next track. Both screens must expose the current folder and track clearly.
+The Qur’an selection popup shows artwork on the left and two dropdowns on the right: the first lists immediate folders under the configured Qur'an root (for example `Al-Husary - Hafs`); the second lists tracks in the selected folder. The open list overlays controls beneath it rather than shifting them. Refresh rescans folders and tracks. Folder browsing previews embedded artwork without interrupting playback; when artwork is unavailable, the popup displays a placeholder. Selecting a track uses the audio service's existing selection behavior. Playback, volume and timer controls remain accessible from the main screen. One tap on Previous restarts the current track; a double tap within a defined short interval selects and plays the previous track. Next selects and plays the next track.
 
 Use the existing Unix audio socket and one continuous PipeWire stream. Do not start a second player process from the dashboard. Extend the protocol with explicit Qur’an actions and status, for example `quran_library`, `quran_play`, `quran_pause`, `quran_stop`, `quran_next`, `quran_previous`, `quran_timer_set`, `quran_timer_cancel`, and `quran_status`.
 
@@ -183,16 +183,18 @@ Use the Mawaqit mosque configuration as the first location source. During a succ
 
 Optional automatic fallback may use IP geolocation once, save the result, and require confirmation before replacing a configured location. IP geolocation is approximate and must not silently change the prayer location.
 
-Weather data must be fetched by a backend/service component, not directly from the QML client. Save it atomically in `cache/weather.json` with provider, coordinates, fetched time, current conditions, hourly values for today, and the next update time. Keep the last valid weather data when the network is unavailable and show its age on the weather screen.
+The weather service fetches data outside the QML client and saves it atomically in `cache/weather.json`, including the provider, coordinates, fetch time, current conditions, rolling hourly forecast, and next update time. It requests 48 hourly entries using Unix timestamps; the popup selects up to 24 from the current hour. The timestamps allow conversion to local time across daylight-saving changes. The service keeps the last valid cache if a fetch fails; the popup shows its age and marks an out-of-date forecast.
+
+The popup's refresh button creates `cache/weather-refresh.request`; the service consumes the request and publishes its outcome in `cache/weather-refresh-status.json`. This requests a new fetch without restarting either Athan service. If the weather service is stopped, the request remains pending until it runs.
 
 The Weather Company/weather.com API supports hourly forecasts by geocode, but it requires an API key and the forecast duration depends on the account/license. The key must be stored outside GitHub code/configuration and requests must be made only by the backend. Do not scrape weather.com pages. [Weather Company authentication](https://developer.weather.com/docs/authentication) and [hourly forecast API](https://developer.weather.com/docs/openapi/hourly-forecast-3-0).
 
 If a Weather Company key is not configured, use a provider adapter such as Open-Meteo for development or fallback. Open-Meteo provides hourly temperature and WMO weather-code fields by latitude/longitude. The provider must be configurable so that switching providers does not change the dashboard data model. [Open-Meteo documentation](https://open-meteo.com/en/docs).
 
-Suggested refresh policy:
+Current refresh policy:
 
-- current conditions: every 15 minutes;
-- hourly forecast: every 60 minutes;
+- current conditions and hourly forecast: every 15 minutes;
+- manual refresh when requested from the popup;
 - retry failures with bounded backoff;
 - keep cached weather until replaced by a valid response.
 

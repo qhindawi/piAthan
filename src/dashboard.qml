@@ -9,31 +9,21 @@ ApplicationWindow {
     width: 1024; height: 600
     color: "#081830"
     title: "piAthan"
-    property string page: "home"
     property var dashboardData: dashboard.data
     property var audio: window.dashboardData.audio || ({})
     property var quran: audio.quran || ({})
     property var library: audio.library || ({ albums: [] })
-    property int albumIndex: 0
-    property int trackIndex: 0
-    property bool timerInitialized: false
     property string volumeProfile: "athan"
 
     function request(action, args) { dashboard.command(action, args || {}) }
-    function openVolume(profile) { volumeProfile = profile; request("volume_profiles_status"); volumePopup.open() }
-    onPageChanged: if (page === "quran") timerInitialized = false
-
-    Connections {
-        target: dashboard
-        function onChanged() {
-            if (page === "quran" && !timerInitialized && quran.timer_duration_seconds !== undefined) {
-                hours.currentIndex = Math.floor(quran.timer_duration_seconds / 3600)
-                minutes.currentIndex = Math.floor(quran.timer_duration_seconds / 60) % 60
-                timerInitialized = true
-            }
-        }
+    function openWeather() { weatherPopup.open() }
+    function openTimer() { timerPopup.open() }
+    function openQuran() { request("quran_library"); quranPopup.open() }
+    function openVolume(profile) {
+        volumeProfile = profile
+        request("volume_profiles_status")
+        prayerVolumePopup.open()
     }
-
     Timer {
         interval: 1000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: {
@@ -41,7 +31,7 @@ ApplicationWindow {
         }
     }
     Timer {
-        interval: 3000; repeat: true; running: page === "quran"; triggeredOnStart: true
+        interval: 3000; repeat: true; running: quranPopup.visible; triggeredOnStart: true
         onTriggered: request("quran_library")
     }
 
@@ -49,64 +39,74 @@ ApplicationWindow {
         anchors.fill: parent; color: "#081830"
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 16; spacing: 8
-            RowLayout {
-                visible: page !== "home"; Layout.fillWidth: true
-                DashboardButton { text: "‹ Home"; onClicked: page = "home" }
-                Label { text: page === "weather" ? "Weather" : "Qur’an"; color: "#f1c66e"; font.pixelSize: 26; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
-            }
+            HomeScreen { Layout.fillWidth: true; Layout.fillHeight: true; host: window }
 
-            HomeScreen { visible: page === "home"; Layout.fillWidth: true; Layout.fillHeight: true; host: window }
-
-            ColumnLayout {
-                visible: page === "quran"; Layout.fillWidth: true; Layout.fillHeight: true; spacing: 14
-                Label { text: "Folder"; color: "white"; font.pixelSize: 18 }
-                ComboBox { id: albums; Layout.fillWidth: true; model: library.albums || []; textRole: "folder"; onActivated: { albumIndex = currentIndex; trackIndex = 0 } }
-                Label { text: "Track"; color: "white"; font.pixelSize: 18 }
-                ComboBox { id: tracks; Layout.fillWidth: true; model: (library.albums && library.albums[albumIndex]) ? library.albums[albumIndex].tracks : []; textRole: "title"; onActivated: { trackIndex = currentIndex; request("quran_select", { album: albums.currentText, track: tracks.currentIndex }) } }
-                Label { text: "Timer duration"; color: "#f1c66e"; font.pixelSize: 20 }
-                RowLayout {
-                    Label { text: "Hours"; color: "white" }
-                    Tumbler { id: hours; model: 24; visibleItemCount: 3; Layout.preferredWidth: 90; Layout.preferredHeight: 100 }
-                    Label { text: "Minutes"; color: "white" }
-                    Tumbler { id: minutes; model: 60; visibleItemCount: 3; Layout.preferredWidth: 90; Layout.preferredHeight: 100 }
-                    DashboardButton { text: "Set duration"; onClicked: request("quran_timer_set", { hours: hours.currentIndex, minutes: minutes.currentIndex }) }
-                }
-                RowLayout {
-                    DashboardButton { text: "Qur’an volume"; onClicked: openVolume("quran") }
-                    DashboardButton { text: "Refresh"; onClicked: request("quran_library", { refresh: true }) }
-                }
-                Item { Layout.fillHeight: true }
-            }
-
-            ColumnLayout {
-                visible: page === "weather"; Layout.fillWidth: true; Layout.fillHeight: true
-                Label { text: window.dashboardData.weather && window.dashboardData.weather.current ? (((window.dashboardData.weather.location || {}).name || "") + "  " + window.dashboardData.weather.current.icon + "  " + window.dashboardData.weather.current.temperature_c + "°C  " + window.dashboardData.weather.current.condition) : "Weather unavailable"; color: "white"; font.pixelSize: 30 }
-                Label { text: window.dashboardData.weather && window.dashboardData.weather.fetched_at ? "Updated " + window.dashboardData.weather.fetched_at + (window.dashboardData.weather.age_minutes !== undefined ? "  (" + window.dashboardData.weather.age_minutes + " min ago)" : "") : "No cached forecast"; color: "#d3c3a4" }
-                ListView {
-                    Layout.fillWidth: true; Layout.fillHeight: true; orientation: ListView.Horizontal; spacing: 8; clip: true
-                    model: (window.dashboardData.weather || {}).hourly || []
-                    delegate: Rectangle {
-                        width: 110; height: 120; color: "#162844"; radius: 8
-                        Column { anchors.centerIn: parent; spacing: 8
-                            Label { text: modelData.time.slice(11); color: "white" }
-                            Label { text: modelData.icon || "?"; color: "#f1c66e"; font.pixelSize: 24 }
-                            Label { text: modelData.temperature_c + "°C"; color: "#f1c66e"; font.pixelSize: 22 }
-                        }
-                    }
-                }
-            }
             Label { visible: audio.ok === false; text: audio.error || ""; color: "#ffb2a7"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         }
     }
-    Dialog {
-        id: volumePopup
-        width: 300
-        anchors.centerIn: parent; modal: true; title: volumeProfile === "athan" ? "Prayer volume" : "Qur’an volume"
-        standardButtons: Dialog.Close
-        contentItem: RowLayout {
-            DashboardButton { text: "−"; onClicked: request("volume_profile_step", { profile: volumeProfile, delta: -0.05 }) }
-            Label { text: audio.profiles && audio.profiles[volumeProfile] !== undefined ? Math.round(audio.profiles[volumeProfile] * 100) + "%" : "--"; font.pixelSize: 30 }
-            DashboardButton { text: "+"; onClicked: request("volume_profile_step", { profile: volumeProfile, delta: 0.05 }) }
+    WeatherPopup { id: weatherPopup; weather: window.dashboardData.weather || ({}); bridge: dashboard }
+    TimerPopup { id: timerPopup; host: window; quran: window.quran }
+    QuranPopup { id: quranPopup; host: window; bridge: dashboard; library: window.library; quran: window.quran; preview: window.dashboardData.album_preview || ({}) }
+    Popup {
+        id: prayerVolumePopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(420, parent.width - 32); height: 210
+        padding: 22
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        Overlay.modal: Rectangle { color: "#60030a14" }
+        background: Rectangle {
+            radius: 16
+            color: "#b3142238"
+            border.color: "#b9d1ad6a"
+            border.width: 1
+            GlossSheen {}
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: volumeProfile === "athan" ? "Athan volume" : "Qur'an playback volume"; color: "#fff0d6"; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
+                Button {
+                    id: closePrayerVolume
+                    Layout.preferredWidth: 48; Layout.preferredHeight: 48
+                    text: "×"
+                    Accessible.name: "Close volume"
+                    onClicked: prayerVolumePopup.close()
+                    background: Rectangle { color: closePrayerVolume.down ? "#59485970" : "transparent"; radius: 8 }
+                    contentItem: Text { text: closePrayerVolume.text; color: "#fff0d6"; font.pixelSize: 32; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+            }
+            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#d2ac61" }
+            RowLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 14
+                Button {
+                    id: prayerVolumeDown
+                    Layout.preferredWidth: 68; Layout.preferredHeight: 68
+                    text: "−"
+                    Accessible.name: "Decrease volume"
+                    onClicked: request("volume_profile_step", { profile: volumeProfile, delta: -0.05 })
+                    background: Rectangle { radius: 12; color: prayerVolumeDown.down ? "#b36b7c8e" : "#805a687c"; border.color: "#806f8090" }
+                    contentItem: Text { text: prayerVolumeDown.text; color: "#fff0d6"; font.pixelSize: 36; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    text: audio.profiles && audio.profiles[volumeProfile] !== undefined ? Math.round(audio.profiles[volumeProfile] * 100) + "%" : "--"
+                    color: "#fff0d6"; font.pixelSize: 42
+                }
+                Button {
+                    id: prayerVolumeUp
+                    Layout.preferredWidth: 68; Layout.preferredHeight: 68
+                    text: "+"
+                    Accessible.name: "Increase volume"
+                    onClicked: request("volume_profile_step", { profile: volumeProfile, delta: 0.05 })
+                    background: Rectangle { radius: 12; color: prayerVolumeUp.down ? "#b36b7c8e" : "#805a687c"; border.color: "#806f8090" }
+                    contentItem: Text { text: prayerVolumeUp.text; color: "#fff0d6"; font.pixelSize: 36; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+            }
         }
     }
 }

@@ -33,14 +33,14 @@ ColumnLayout {
             Layout.preferredWidth: 285; Layout.fillHeight: true
             RowLayout {
                 anchors.fill: parent
-                Label { text: home.info.weather && home.info.weather.current ? home.info.weather.current.icon : "☁"; color: home.cream; font.pixelSize: 48 }
+                WeatherIcon { weatherCode: home.info.weather && home.info.weather.current ? home.info.weather.current.weather_code : null; Layout.preferredWidth: 80; Layout.preferredHeight: 70 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Label { text: home.info.weather && home.info.weather.current ? home.info.weather.current.temperature_c + "°C" : "--°C"; color: home.cream; font.pixelSize: 30; font.bold: true }
                     Label { text: home.info.weather && home.info.weather.current ? home.info.weather.current.condition + " · " + ((home.info.weather.location || {}).name || "") : "Weather unavailable"; color: home.cream; font.pixelSize: 15; elide: Text.ElideRight; Layout.fillWidth: true }
                 }
             }
-            MouseArea { anchors.fill: parent; onClicked: host.page = "weather" }
+            MouseArea { anchors.fill: parent; onClicked: host.openWeather() }
         }
     }
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#5e687c" }
@@ -95,22 +95,10 @@ ColumnLayout {
                 }
                 Text { width: parent.width; height: 76; text: home.info.countdown || "--:--:--"; color: home.cream; font.pixelSize: 66; minimumPixelSize: 28; fontSizeMode: Text.HorizontalFit; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
-            Button {
+            VolumeButton {
                 anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.leftMargin: 14; anchors.bottomMargin: 14
-                width: 48; height: 48; onClicked: host.openVolume("athan")
-                background: Rectangle { color: "#101d33"; radius: width/2; border.color: home.gold; border.width: 2 }
-                contentItem: Item {
-                    Canvas {
-                        anchors.centerIn: parent; width: 27; height: 27
-                        onPaint: {
-                            var c = getContext("2d")
-                            c.clearRect(0, 0, width, height); c.fillStyle = home.cream; c.strokeStyle = home.cream; c.lineWidth = 2; c.lineCap = "round"
-                            c.beginPath(); c.moveTo(3, 10); c.lineTo(8, 10); c.lineTo(14, 5); c.lineTo(14, 22); c.lineTo(8, 17); c.lineTo(3, 17); c.closePath(); c.fill()
-                            c.beginPath(); c.arc(15, 13.5, 5, -0.75, 0.75); c.stroke()
-                            c.beginPath(); c.arc(15, 13.5, 9, -0.75, 0.75); c.stroke()
-                        }
-                    }
-                }
+                accessibleLabel: "Prayer volume"
+                onClicked: host.openVolume("athan")
             }
         }
         Rectangle {
@@ -147,7 +135,7 @@ ColumnLayout {
                 width: 85; height: 85; radius: 6; color: "#27354b"; border.color: home.gold
                 Image { anchors.fill: parent; anchors.margins: 3; fillMode: Image.PreserveAspectFit; source: home.quran.artwork ? "file://" + home.quran.artwork : "" }
                 Label { anchors.centerIn: parent; visible: !home.quran.artwork; text: "Qur’an"; color: home.gold }
-                MouseArea { anchors.fill: parent; onClicked: { host.page = "quran"; host.request("quran_library") } }
+                MouseArea { anchors.fill: parent; onClicked: host.openQuran() }
             }
             Rectangle { id: coverDivider; anchors.left: cover.right; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 75; color: home.gold }
             Item {
@@ -157,7 +145,7 @@ ColumnLayout {
                     Label { width: parent.width; text: home.quran.album || "No folder selected"; color: home.cream; font.pixelSize: 18; elide: Text.ElideRight }
                     Label { width: parent.width; text: home.quran.title || "No track selected"; color: home.cream; font.pixelSize: 26; font.bold: true; elide: Text.ElideRight }
                 }
-                MouseArea { anchors.fill: parent; onClicked: { host.page = "quran"; host.request("quran_library") } }
+                MouseArea { anchors.fill: parent; onClicked: host.openQuran() }
             }
             ColumnLayout {
                 id: playback
@@ -176,8 +164,72 @@ ColumnLayout {
                 }
                 Label { text: home.quran.time_display || "--:-- / --:--"; color: home.cream; font.pixelSize: 14; Layout.alignment: Qt.AlignHCenter }
             }
-            Rectangle { anchors.left: playback.right; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 70; color: home.gold }
-            DashboardButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: home.quran.timer_active ? "Stop timer\n" + Math.floor((home.quran.timer_remaining_seconds || 0)/60) + " min left" : "◷  Start timer"; onClicked: host.request(home.quran.timer_active ? "quran_timer_cancel" : "quran_timer_start") }
+            Rectangle { id: playbackDivider; anchors.left: playback.right; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 70; color: home.gold }
+            VolumeButton {
+                anchors.left: playbackDivider.right; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                accessibleLabel: "Qur’an playback volume"
+                onClicked: host.openVolume("quran")
+            }
+            Button {
+                id: timerButton
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: 155; height: 57
+                property int secondsShown: home.quran.timer_active ? (home.quran.timer_remaining_seconds || 0) : (home.quran.timer_duration_seconds || 0)
+                property string durationText: ("0" + Math.floor(secondsShown / 3600)).slice(-2) + ":" + ("0" + Math.floor(secondsShown / 60) % 60).slice(-2) + (home.quran.timer_active ? ":" + ("0" + secondsShown % 60).slice(-2) : "")
+                onClicked: host.request(home.quran.timer_active ? "quran_timer_cancel" : "quran_timer_start")
+                background: Rectangle { radius: height / 2; color: timerButton.down ? "#544a34" : "#1a2636"; border.color: "#ffc968"; border.width: 2 }
+                contentItem: Row {
+                    spacing: 7
+                    Item {
+                        width: 31; height: parent.height
+                        Canvas {
+                            anchors.centerIn: parent; width: 26; height: 26
+                            onPaint: {
+                                var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                                c.strokeStyle = "#ffc968"; c.lineWidth = 2; c.lineCap = "round"; c.lineJoin = "round"
+                                c.beginPath(); c.arc(13, 15, 9.5, 0, Math.PI * 2); c.stroke()
+                                c.beginPath(); c.moveTo(13, 2); c.lineTo(13, 5.5); c.moveTo(10, 2); c.lineTo(16, 2); c.stroke()
+                                c.beginPath(); c.moveTo(20, 6); c.lineTo(21.5, 4.5); c.stroke()
+                                c.beginPath(); c.moveTo(13, 9); c.lineTo(13, 15); c.lineTo(18, 15); c.stroke()
+                            }
+                        }
+                    }
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                        Label { text: home.quran.timer_active ? "Stop timer" : "Start timer"; color: "#ffc34d"; font.bold: true; font.pixelSize: 16 }
+                        Label { width: parent.width; text: timerButton.durationText; color: home.cream; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter }
+                    }
+                }
+            }
+            Button {
+                id: timerSettings
+                anchors.right: timerButton.left; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
+                width: 48; height: 48; padding: 0
+                Accessible.name: "Timer settings"
+                onClicked: host.openTimer()
+                background: Item {}
+                contentItem: Item {
+                    Canvas {
+                        anchors.centerIn: parent; width: 38; height: 38
+                        onPaint: {
+                            var c = getContext("2d"); c.clearRect(0,0,width,height); c.save(); c.scale(width / 32, height / 32); c.translate(16,16)
+                            c.beginPath()
+                            for (var i = 0; i < 8; ++i) {
+                                var center = i * Math.PI / 4 - Math.PI / 2
+                                var offsets = [-0.31, -0.18, 0.18, 0.31]
+                                var radii = [10.5, 14, 14, 10.5]
+                                for (var j = 0; j < offsets.length; ++j) {
+                                    var a = center + offsets[j]; var r = radii[j]
+                                    if (i === 0 && j === 0) c.moveTo(r * Math.cos(a), r * Math.sin(a))
+                                    else c.lineTo(r * Math.cos(a), r * Math.sin(a))
+                                }
+                            }
+                            c.closePath(); c.lineJoin = "round"; c.lineWidth = 2; c.strokeStyle = "#ffc968"; c.stroke()
+                            c.beginPath(); c.arc(0,0,5.3,0,Math.PI*2); c.stroke(); c.restore()
+                        }
+                    }
+                }
+            }
         }
     }
 }

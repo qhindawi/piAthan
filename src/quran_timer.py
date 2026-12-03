@@ -61,6 +61,12 @@ class QuranTimer:
         self.deadline = None
         self._save()
 
+    def reset(self) -> None:
+        """Cancel any active timer and clear its saved duration together."""
+        self.deadline = None
+        self.duration_seconds = 0
+        self._save()
+
     def expired(self, now: datetime | None = None) -> bool:
         now = now or datetime.now(timezone.utc)
         if now.tzinfo is None:

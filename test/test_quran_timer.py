@@ -9,6 +9,19 @@ from quran_timer import QuranTimer
 
 
 class TimerTests(unittest.TestCase):
+    def test_reset_cancels_active_timer_and_clears_preset_persistently(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "timer.json"
+            timer = QuranTimer(path)
+            timer.configure(1, 30)
+            timer.start(datetime(2026, 12, 31, 23, tzinfo=timezone.utc))
+            timer.reset()
+            restored = QuranTimer(path)
+            self.assertEqual(restored.duration_seconds, 0)
+            self.assertIsNone(restored.deadline)
+            with self.assertRaises(ValueError):
+                restored.start()
+
     def test_persists_deadline_and_expires(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "timer.json"

@@ -72,7 +72,21 @@ sudo wayvncctl --socket=/tmp/wayvnc/wayvncctl.sock output-set NOOP-remote
 
 In Desktop Preferences, select `NOOP-remote` as the taskbar display. To restore the VNC view to the physical screen from SSH or the touchscreen, use `sudo wayvncctl --socket=/tmp/wayvnc/wayvncctl.sock output-set HDMI-A-1`. Reboot persistence of the virtual display and output selection has not yet been verified or automated; check it after reboot. Do not change VNC authentication or touchscreen mapping. Both outputs share a desktop session and input focus.
 
-The dashboard user service is separate from the scheduler and continuous audio service. The Qur'an folder and physical output are configured with `config/quran_settings.json` and `config/dashboard.json`; example files are provided. Weather uses a separate service and cached data. The mosque's published PDF provides Hijri dates, merged into the prayer calendar by date; future dates may be adjusted by the source.
+The dashboard user service is separate from the scheduler and continuous audio service. The Qur'an folder and physical output are configured with `config/quran_settings.json` and `config/dashboard.json`. For this Pi, create these files with the following content if they do not already exist:
+
+`config/dashboard.json`:
+
+```json
+{"physical_output": "HDMI-A-1", "show_first_fajr": true}
+```
+
+`config/quran_settings.json`:
+
+```json
+{"root": "/home/qais/Music/Qur'an", "selected_album": null, "selected_track": null, "position_seconds": 0}
+```
+
+The Qur'an settings file also stores playback state; preserve it on existing installations. Weather uses a separate service and cached data. The mosque's published PDF provides Hijri dates, merged into the prayer calendar by date; future dates may be adjusted by the source.
 
 The user service `user-services/piathan-dashboard.service` uses the observed `wayland-0` socket and starts the dashboard independently of a terminal. It retries when the graphical session is not ready. Enable desktop autologin for qais so the graphical session starts after reboot; user lingering alone does not start a desktop. Install the unit under `~/.config/systemd/user/`, run `systemctl --user daemon-reload` and `systemctl --user enable --now piathan-dashboard.service`. The configured `HDMI-A-1` screen is selected and the client opens fullscreen. Inspect it with `systemctl --user status piathan-dashboard.service` and `journalctl --user -u piathan-dashboard.service -b --no-pager`. The `wayland-0` socket was observed on this Pi; adjust the unit if the compositor uses a different socket. Verify startup after an actual reboot.
 

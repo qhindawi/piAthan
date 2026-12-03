@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import threading
 from datetime import datetime
@@ -15,6 +16,7 @@ from PyQt5.QtQml import QQmlApplicationEngine
 
 from dashboard_schedule import TIMEZONE, prayer_rows
 from dashboard_transport import audio_request
+from quran_artwork import extract_artwork
 
 ROOT = Path(__file__).resolve().parent.parent
 SOCKET = ROOT / "cache" / "athan-audio.sock"
@@ -31,7 +33,11 @@ def read_json(path: Path) -> dict:
 def weather_label(code):
     if code == 0:
         return "Clear"
-    if code in (1, 2, 3):
+    if code == 1:
+        return "Mainly clear"
+    if code == 2:
+        return "Partly cloudy"
+    if code == 3:
         return "Cloudy"
     if code in (45, 48):
         return "Fog"
@@ -41,15 +47,9 @@ def weather_label(code):
         return "Rain"
     if code in (71, 73, 75, 77, 85, 86):
         return "Snow"
-    if code in (95, 96, 99):
+    if code in (95, 96, 97, 99):
         return "Thunderstorm"
     return "Unknown conditions"
-
-
-def weather_icon(code):
-    label = weather_label(code)
-    return {"Clear": "☀", "Cloudy": "☁", "Fog": "≋", "Drizzle": "☂",
-            "Rain": "☂", "Snow": "❄", "Thunderstorm": "ϟ"}.get(label, "?")
 
 
 class DashboardBridge(QObject):
@@ -59,6 +59,7 @@ class DashboardBridge(QObject):
     def __init__(self):
         super().__init__()
         self._data = {}
+        self._album_preview_generation = 0
         self.result.connect(self._on_result)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -73,6 +74,7 @@ class DashboardBridge(QObject):
     def refresh(self):
         now = datetime.now(TIMEZONE)
         weather = read_json(ROOT / "cache" / "weather.json")
+        weather["refresh_status"] = read_json(ROOT / "cache" / "weather-refresh-status.json")
         if weather.get("fetched_at"):
             try:
                 fetched = datetime.fromisoformat(weather["fetched_at"])
@@ -82,11 +84,6 @@ class DashboardBridge(QObject):
                 pass
         if isinstance(weather.get("current"), dict):
             weather["current"]["condition"] = weather_label(weather["current"].get("weather_code"))
-            weather["current"]["icon"] = weather_icon(weather["current"].get("weather_code"))
-        if isinstance(weather.get("hourly"), list):
-            for hour in weather["hourly"]:
-                if isinstance(hour, dict):
-                    hour["icon"] = weather_icon(hour.get("weather_code"))
         rows = prayer_rows(ROOT / "cache", ROOT / "config" / "Fajr_first_athan.json", now)
         display_settings = read_json(ROOT / "config" / "dashboard.json")
         if display_settings.get("show_first_fajr") is False:
@@ -135,6 +132,54 @@ class DashboardBridge(QObject):
             except (OSError, RuntimeError, ValueError) as exc:
                 result = {"ok": False, "error": str(exc)}
             self.result.emit("audio", json.dumps(result))
+        threading.Thread(target=worker, daemon=True).start()
+
+    @pyqtSlot(result=bool)
+    def requestWeatherRefresh(self):
+        try:
+            path = ROOT / "cache" / "weather-refresh.request"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            return True
+        except OSError as exc:
+            print(f"Could not request weather refresh: {exc}", file=sys.stderr, flush=True)
+            return False
+
+    @pyqtSlot(str)
+    def previewAlbumArtwork(self, album):
+        self._album_preview_generation += 1
+        generation = self._album_preview_generation
+        library = self._data.get("audio", {}).get("library", {})
+        groups = library.get("albums", []) if isinstance(library, dict) else []
+        group = next((item for item in groups if item.get("folder") == album), None)
+        root = library.get("root") if isinstance(library, dict) else None
+        if not group or not isinstance(root, str):
+            self.result.emit("album_preview", json.dumps({"album": album, "artwork": None}))
+            return
+        tracks = [item.get("path") for item in group.get("tracks", [])]
+        def worker():
+            artwork = None
+            try:
+                root_path = Path(root).resolve()
+                album_path = (root_path / album).resolve()
+                if album_path.parent != root_path:
+                    raise ValueError("Album folder is outside the Qur'an root")
+                for track in tracks:
+                    if generation != self._album_preview_generation:
+                        return
+                    if not isinstance(track, str):
+                        continue
+                    path = Path(track).resolve()
+                    if path.parent != album_path or not path.is_file():
+                        continue
+                    result = extract_artwork(path, ROOT / "cache" / "artwork")
+                    if result:
+                        artwork = str(result)
+                        break
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                print(f"Could not preview album artwork: {exc}", file=sys.stderr, flush=True)
+            if generation == self._album_preview_generation:
+                self.result.emit("album_preview", json.dumps({"album": album, "artwork": artwork}))
         threading.Thread(target=worker, daemon=True).start()
 
 

@@ -20,6 +20,8 @@ PROJECT = Path(__file__).resolve().parent.parent
 CONFIG = PROJECT / "config" / "weather.json"
 CACHE = PROJECT / "cache" / "weather.json"
 MOSQUE_LOCATION = PROJECT / "cache" / "mosque_location.json"
+REFRESH_REQUEST = PROJECT / "cache" / "weather-refresh.request"
+STATUS = PROJECT / "cache" / "weather-refresh-status.json"
 TZ = ZoneInfo("Europe/Berlin")
 
 
@@ -63,16 +65,24 @@ def parse_open_meteo(payload: dict, location: dict, now: datetime) -> dict:
     if not isinstance(times, list) or not len(times) == len(temperatures) == len(codes):
         raise ValueError("Invalid hourly forecast arrays")
     hourly_data = []
-    today = now.astimezone(TZ).date()
     for timestamp, temperature, code in zip(times, temperatures, codes):
-        at = datetime.fromisoformat(timestamp)
-        if at.date() == today:
-            hourly_data.append({"time": timestamp, "temperature_c": float(temperature), "weather_code": int(code)})
+        if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool):
+            at = datetime.fromtimestamp(timestamp, TZ)
+        else:
+            at = datetime.fromisoformat(timestamp)
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=TZ)
+        hourly_data.append({"time": at.astimezone(TZ).isoformat(timespec="minutes"),
+                            "timestamp": int(at.timestamp()),
+                            "temperature_c": float(temperature), "weather_code": int(code)})
     if not hourly_data:
-        raise ValueError("No hourly forecast for today")
+        raise ValueError("No hourly forecast available")
+    current_time = current["time"]
+    if isinstance(current_time, (int, float)) and not isinstance(current_time, bool):
+        current_time = datetime.fromtimestamp(current_time, TZ).isoformat(timespec="minutes")
     return {"provider": "open-meteo", "location": location,
             "fetched_at": now.isoformat(), "next_update": (now + timedelta(minutes=15)).isoformat(),
-            "current": {"time": current["time"], "temperature_c": float(current["temperature_2m"]),
+            "current": {"time": current_time, "temperature_c": float(current["temperature_2m"]),
                         "weather_code": int(current["weather_code"])}, "hourly": hourly_data}
 
 
@@ -80,7 +90,7 @@ def fetch_weather(location: dict, now: datetime | None = None) -> dict:
     now = now or datetime.now(TZ)
     query = urlencode({"latitude": location["latitude"], "longitude": location["longitude"],
                        "current": "temperature_2m,weather_code", "hourly": "temperature_2m,weather_code",
-                       "timezone": "Europe/Berlin", "forecast_days": 1})
+                       "timezone": "Europe/Berlin", "forecast_hours": 48, "timeformat": "unixtime"})
     request = Request("https://api.open-meteo.com/v1/forecast?" + query,
                       headers={"User-Agent": "piAthan/1.0"})
     with urlopen(request, timeout=15) as response:
@@ -88,22 +98,50 @@ def fetch_weather(location: dict, now: datetime | None = None) -> dict:
     return parse_open_meteo(data, location, now)
 
 
+def wait_for_refresh(delay: float, request_path: Path = REFRESH_REQUEST) -> bool:
+    """Wake early on a dashboard request without blocking audio or the UI."""
+    deadline = time.monotonic() + delay
+    while True:
+        try:
+            request_path.unlink()
+            return True
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logging.exception("Could not consume weather refresh request")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(1.0, remaining))
+
+
+def publish_refresh_status(state: str, error: str | None = None) -> None:
+    try:
+        atomic_write(STATUS, {"state": state, "updated_at": datetime.now(TZ).isoformat(), "error": error})
+    except OSError:
+        logging.exception("Could not write weather refresh status")
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     retry_seconds = 60
     while True:
         try:
+            publish_refresh_status("fetching")
             location = location_from_config()
             weather = fetch_weather(location)
             atomic_write(CACHE, weather)
+            publish_refresh_status("ready")
             logging.info("Weather updated for %s", location["name"])
             retry_seconds = 60
             delay = 900
         except (OSError, ValueError, TypeError, KeyError) as exc:
             logging.warning("Weather update failed; keeping the previous cache: %s", exc)
+            publish_refresh_status("failed", str(exc))
             delay = retry_seconds
             retry_seconds = min(retry_seconds * 2, 900)
-        time.sleep(delay)
+        if wait_for_refresh(delay):
+            logging.info("Manual weather refresh requested")
 
 
 if __name__ == "__main__":
