@@ -6,6 +6,7 @@ creates a player or invokes a shell command.
 from __future__ import annotations
 
 import time
+import math
 import json
 import os
 import tempfile
@@ -26,12 +27,15 @@ class QuranController:
         self.playing = False
         self.interrupted = False
         self.position = 0.0
+        self.repeat_mode = "stop"
         self.last_previous = None
         self._save_lock = threading.Lock()
         self.state_path = state_path
         if state_path:
             try:
                 state = json.loads(state_path.read_text(encoding="utf-8"))
+                if state.get("repeat_mode") in ("stop", "track", "album"):
+                    self.repeat_mode = state["repeat_mode"]
                 album = state.get("selected_album")
                 track = state.get("selected_track")
                 if isinstance(album, str) and isinstance(track, str):
@@ -54,7 +58,8 @@ class QuranController:
         except (OSError, ValueError):
             state = {}
         state.update({"root": str(self.root), "selected_album": self.album,
-                      "selected_track": self.track, "position_seconds": self.position})
+                      "selected_track": self.track, "position_seconds": self.position,
+                      "repeat_mode": self.repeat_mode})
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         temp = None
         try:
@@ -149,13 +154,42 @@ class QuranController:
         return self.status()
 
     def next(self):
+        if self.interrupted:
+            raise RuntimeError("Athan is playing")
         albums = [album for album in self.library["albums"] if album["folder"] == self.album]
         tracks = albums[0]["tracks"] if albums else []
         index = next((i for i, item in enumerate(tracks) if item["file"] == self.track), -1)
         if index < 0 or index + 1 >= len(tracks):
             raise ValueError("No next track")
+        was_playing = self.playing
         self.select(self.album, tracks[index + 1]["file"])
-        return self.play()
+        return self.play() if was_playing else self.status()
+
+    def cycle_repeat_mode(self):
+        modes = ("stop", "track", "album")
+        self.repeat_mode = modes[(modes.index(self.repeat_mode) + 1) % len(modes)]
+        self.save()
+        return self.status()
+
+    def track_finished(self):
+        """Apply the selected mode only after natural track completion."""
+        albums = [album for album in self.library["albums"] if album["folder"] == self.album]
+        tracks = albums[0]["tracks"] if albums else []
+        index = next((i for i, item in enumerate(tracks) if item["file"] == self.track), -1)
+        if index < 0:
+            raise ValueError("Finished track is unavailable")
+        if self.repeat_mode == "track":
+            self.position = 0.0
+            return self.play()
+        if index + 1 < len(tracks):
+            self.select(self.album, tracks[index + 1]["file"])
+            return self.play()
+        if self.repeat_mode == "album":
+            self.select(self.album, tracks[0]["file"])
+            return self.play()
+        self.playing = False
+        self.save()
+        return self.status()
 
     def previous(self, *, now=None):
         now = time.monotonic() if now is None else now
@@ -172,10 +206,55 @@ class QuranController:
             self.position = 0.0
         return self.play()
 
+    def restart_track(self):
+        if not self._find(self.album, self.track):
+            raise ValueError("No track selected")
+        self.position = 0.0
+        if self.playing:
+            return self.play()
+        self.save()
+        return self.status()
+
+    def seek(self, position):
+        entry = self._find(self.album, self.track)
+        if entry is None:
+            raise ValueError("Selected track is unavailable")
+        if self.interrupted:
+            raise RuntimeError("Athan is playing")
+        duration = entry.get("duration")
+        if (isinstance(position, bool) or not isinstance(position, (int, float))
+                or not math.isfinite(position) or isinstance(duration, bool)
+                or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration <= 0):
+            raise ValueError("A valid track duration and position are required")
+        previous_position = self.position
+        self.position = max(0.0, min(float(position), duration))
+        try:
+            if self.playing:
+                return self.play()
+            self.save()
+        except Exception:
+            self.position = previous_position
+            raise
+        return self.status()
+
+    def previous_track(self):
+        if self.interrupted:
+            raise RuntimeError("Athan is playing")
+        albums = [album for album in self.library["albums"] if album["folder"] == self.album]
+        tracks = albums[0]["tracks"] if albums else []
+        index = next((i for i, item in enumerate(tracks) if item["file"] == self.track), -1)
+        if index <= 0:
+            raise ValueError("No previous track")
+        was_playing = self.playing
+        self.select(self.album, tracks[index - 1]["file"])
+        return self.play() if was_playing else self.status()
+
     def status(self):
         entry = self._find(self.album, self.track) if self.track else None
         return {"album": self.album, "track": self.track,
                 "title": entry.get("title") if entry else None,
+                "track_number": entry.get("track_number") if entry else None,
+                "repeat_mode": self.repeat_mode,
                 "duration": entry.get("duration") if entry else None,
                 "playing": self.playing, "interrupted": self.interrupted,
                 "position": self.position}

@@ -44,12 +44,40 @@ def probe_track(path: Path) -> dict:
     return metadata
 
 
-def discover_library(root: Path, *, probe=probe_track) -> dict:
+def load_library(path: Path, root: Path) -> dict | None:
+    """Load a structurally valid cache for this root; playback rechecks files."""
+    root = root.expanduser().resolve()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("error") or Path(data["root"]).resolve() != root:
+            return None
+        if not isinstance(data.get("albums"), list):
+            return None
+        for album in data["albums"]:
+            if not isinstance(album, dict) or not isinstance(album.get("folder"), str) or not isinstance(album.get("tracks"), list):
+                return None
+            folder = root / album["folder"]
+            if folder.resolve().parent != root:
+                return None
+            for track in album["tracks"]:
+                if not isinstance(track, dict) or not isinstance(track.get("file"), str) or not isinstance(track.get("path"), str):
+                    return None
+                expected = (folder / track["file"]).resolve()
+                if expected.parent != folder.resolve() or Path(track["path"]).resolve() != expected:
+                    return None
+        return data
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return None
+
+
+def discover_library(root: Path, *, probe=probe_track, cached=None) -> dict:
     """Return immediate folders and contained tracks, rejecting escaped symlinks."""
     root = root.expanduser().resolve()
     if not root.is_dir():
         return {"root": str(root), "albums": [], "error": "Qur'an folder unavailable"}
     albums = []
+    cached_tracks = {track["path"]: track for album in (cached or {}).get("albums", [])
+                     for track in album.get("tracks", []) if isinstance(track, dict) and "path" in track}
     for folder in sorted(root.iterdir(), key=lambda p: natural_key(p.name)):
         resolved_folder = folder.resolve()
         if not folder.is_dir() or resolved_folder.parent != root:
@@ -60,7 +88,14 @@ def discover_library(root: Path, *, probe=probe_track) -> dict:
             if (not path.is_file() or path.suffix.casefold() not in SUPPORTED_EXTENSIONS
                     or resolved.parent != resolved_folder):
                 continue
-            tracks.append({"file": path.name, "path": str(resolved), **probe(resolved)})
+            stat = resolved.stat()
+            old = cached_tracks.get(str(resolved), {})
+            if old.get("_size") == stat.st_size and old.get("_mtime_ns") == stat.st_mtime_ns:
+                metadata = {key: old.get(key) for key in ("title", "duration", "track_number")}
+            else:
+                metadata = probe(resolved)
+            tracks.append({"file": path.name, "path": str(resolved), **metadata,
+                           "_size": stat.st_size, "_mtime_ns": stat.st_mtime_ns})
         albums.append({"folder": folder.name, "tracks": tracks})
     return {"root": str(root), "albums": albums, "error": None}
 

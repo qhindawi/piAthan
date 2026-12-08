@@ -21,6 +21,68 @@ class FakeDecoder:
 
 
 class AudioPriorityTests(unittest.TestCase):
+    def test_quran_track_change_reuses_profile_and_closes_decoder_promptly(self):
+        player = ContinuousPcmPlayer()
+        player.track = Path("first.mp3")
+        player.playback_mode = "quran"
+        player.generation = 1
+        player.quran = SimpleNamespace(position=0)
+        player.active_profile = "quran"
+        writes = []
+        class Stream:
+            def write(self, pcm):
+                writes.append(1)
+                if len(writes) == 1:
+                    player.track = Path("second.mp3")
+                    player.generation += 1
+                else:
+                    player.stop_event.set()
+            def flush(self):
+                pass
+        player.process = SimpleNamespace(stdin=Stream())
+        with patch.object(player, "_start_decoder", side_effect=lambda *_: FakeDecoder()) as start, \
+             patch.object(player, "_apply_profile") as profiles, \
+             patch.object(player, "_close_decoder", wraps=player._close_decoder) as close, \
+             patch.object(player, "_checkpoint_quran"):
+            player._feed_stream()
+        self.assertEqual([call.args[0] for call in start.call_args_list], [Path("first.mp3"), Path("second.mp3")])
+        profiles.assert_not_called()
+        self.assertTrue(any(call.kwargs.get("immediate") for call in close.call_args_list))
+
+    def test_seek_kills_blocked_decoder_and_keeps_same_volume_profile(self):
+        player = ContinuousPcmPlayer()
+        decoder = SimpleNamespace(poll=lambda: None, kill=unittest.mock.Mock(),
+                                  terminate=unittest.mock.Mock(), wait=unittest.mock.Mock(),
+                                  stdout=io.BytesIO(), stderr=io.BytesIO())
+        player.decoder = decoder
+        player._close_decoder(immediate=True)
+        decoder.kill.assert_called_once()
+        decoder.terminate.assert_not_called()
+
+        player.track = Path("track.mp3")
+        player.playback_mode = "quran"
+        player.generation = 1
+        player.quran = SimpleNamespace(position=0)
+        player.active_profile = "quran"
+        writes = []
+        class Stream:
+            def write(self, pcm):
+                writes.append(1)
+                if len(writes) == 1:
+                    player.generation += 1
+                    player.seek_trace = (player.generation, 0, "test")
+                else:
+                    player.stop_event.set()
+            def flush(self):
+                pass
+        player.process = SimpleNamespace(stdin=Stream())
+        with patch.object(player, "_start_decoder", side_effect=lambda *_: FakeDecoder()), \
+             patch.object(player, "_apply_profile") as profiles, \
+             patch.object(player, "_checkpoint_quran"):
+            player._feed_stream()
+        profiles.assert_not_called()
+        self.assertEqual(len(writes), 2)
+
     def test_health_check_detects_a_dead_pcm_worker_or_player(self):
         player = ContinuousPcmPlayer()
         player.process = SimpleNamespace(poll=lambda: None)

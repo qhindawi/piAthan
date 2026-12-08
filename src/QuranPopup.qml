@@ -12,6 +12,7 @@ Popup {
     property string selectedFolder: ""
     property string previewRequested: ""
     readonly property var albums: library.albums || []
+    readonly property bool scanning: !!quran.library_scanning || !!library.scanning
     readonly property var selectedAlbum: {
         for (var i = 0; i < albums.length; ++i)
             if (albums[i].folder === selectedFolder) return albums[i]
@@ -104,17 +105,19 @@ Popup {
                 LibraryDropdown {
                     Layout.fillWidth: true; textRole: "folder"; model: popup.albums
                     boundaryItem: popup.background
-                    emptyText: "Choose a folder"; currentIndex: popup.findFolder(popup.selectedFolder)
+                    emptyText: popup.scanning ? "Audios are being scanned" : "Choose a folder"; currentIndex: popup.findFolder(popup.selectedFolder)
                     onActivated: { popup.selectedFolder = popup.albums[index].folder; popup.syncFolder() }
                 }
                 Label { text: "Track"; color: "#fff4e3"; font.pixelSize: 17; font.bold: true; Layout.topMargin: 8 }
                 LibraryDropdown {
                     Layout.fillWidth: true; textRole: "title"; model: popup.tracks
                     boundaryItem: popup.background
-                    enabled: popup.tracks.length > 0; emptyText: "Choose a track"; currentIndex: popup.findTrack()
+                    enabled: popup.tracks.length > 0; emptyText: popup.scanning ? "Audios are being scanned" : "Choose a track"; currentIndex: popup.findTrack()
                     onActivated: host.request("quran_select", { album: popup.selectedFolder, track: index })
                 }
                 Label { visible: !!popup.library.error; text: popup.library.error || ""; color: "#ffb2a7"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                Label { visible: popup.scanning && popup.albums.length > 0; text: "Checking for audio updates…"; color: "#ffc968"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                Label { visible: !!popup.library.scan_error && !popup.library.error; text: popup.library.scan_error || ""; color: "#ffb2a7"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.Wrap }
                 Label { visible: host.audio.ok === false; text: host.audio.error || ""; color: "#ffb2a7"; font.pixelSize: 13; Layout.fillWidth: true; wrapMode: Text.Wrap }
             }
         }

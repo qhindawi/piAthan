@@ -41,7 +41,13 @@ ApplicationWindow {
             anchors.fill: parent; anchors.margins: 16; spacing: 8
             HomeScreen { Layout.fillWidth: true; Layout.fillHeight: true; host: window }
 
-            Label { visible: audio.ok === false; text: audio.error || ""; color: "#ffb2a7"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        }
+        Rectangle {
+            anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16
+            width: Math.min(380, parent.width - 32); height: errorMessage.implicitHeight + 20
+            radius: 10; color: "#ed2a2734"; border.color: "#df9f88"; border.width: 1
+            visible: audio.ok === false && !!audio.error; z: 100
+            Label { id: errorMessage; anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; anchors.margins: 10; text: audio.error || ""; color: "#fff0e4"; font.pixelSize: 14; wrapMode: Text.Wrap }
         }
     }
     WeatherPopup { id: weatherPopup; weather: window.dashboardData.weather || ({}); bridge: dashboard }

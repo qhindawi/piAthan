@@ -118,8 +118,8 @@ class DashboardBridge(QObject):
     @pyqtSlot(str, str)
     def _on_result(self, key, encoded):
         result = json.loads(encoded)
-        if key == "audio" and result.get("ok"):
-            # Keep library, status and profile responses available together.
+        if key == "audio":
+            # Keep the last known player state visible during transient errors.
             result = {**self._data.get("audio", {}), **result}
         self._data = {**self._data, key: result}
         self.changed.emit()

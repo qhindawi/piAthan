@@ -36,7 +36,7 @@ from audio_device import (
 from volume_profiles import VolumeProfiles
 from quran_controller import QuranController
 from quran_artwork import extract_artwork
-from quran_library import discover_library, save_library
+from quran_library import discover_library, load_library, save_library
 from quran_timer import QuranTimer
 
 
@@ -145,6 +145,8 @@ class ContinuousPcmPlayer:
         self.playback_mode = None
         self.generation = 0
         self.quran_position = 0.0
+        self.seek_trace = None
+        self.last_seek_id = None
         self.last_quran_checkpoint = time.monotonic()
         self.quran_checkpoint_thread = None
         self.quran_artwork = None
@@ -152,6 +154,8 @@ class ContinuousPcmPlayer:
         self.quran_timer = QuranTimer(BASE_DIR / "config" / "quran_timer.json")
         self.quran = None
         self.library_thread = None
+        self.library_scanning = False
+        self.library_scan_error = None
         try:
             settings = json.loads((BASE_DIR / "config" / "quran_settings.json").read_text(encoding="utf-8"))
             root = Path(settings["root"]).expanduser()
@@ -159,6 +163,10 @@ class ContinuousPcmPlayer:
                 raise ValueError("Qur'an root must be an absolute path")
             self.quran = QuranController(root, self._start_quran, self._stop_quran,
                                          BASE_DIR / "config" / "quran_settings.json")
+            cached = load_library(BASE_DIR / "cache" / "quran_library.json", self.quran.root)
+            if cached is not None:
+                self.quran.library = cached
+                logging.info("Loaded cached Qur'an audio library")
         except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             logging.warning("Qur'an library is not configured: %s", exc)
 
@@ -215,20 +223,37 @@ class ContinuousPcmPlayer:
             raise RuntimeError("Set the absolute Qur'an root in config/quran_settings.json")
         if self.library_thread and self.library_thread.is_alive():
             return
+        with self.lock:
+            self.library_scanning = True
+            self.library_scan_error = None
+            cached = self.quran.library
         def worker():
             try:
-                library = discover_library(self.quran.root)
+                library = discover_library(self.quran.root, cached=cached)
                 if not library.get("error"):
                     try:
                         save_library(library, BASE_DIR / "cache" / "quran_library.json")
                     except OSError:
                         logging.exception("Could not save Qur'an library cache")
+                    with self.lock:
+                        self.quran.install_library(library)
                 with self.lock:
-                    self.quran.install_library(library)
+                    self.library_scan_error = library.get("error")
             except Exception:
                 logging.exception("Qur'an library refresh failed")
+                with self.lock:
+                    self.library_scan_error = "Audio library scan failed"
+            finally:
+                with self.lock:
+                    self.library_scanning = False
         self.library_thread = threading.Thread(target=worker, daemon=True)
-        self.library_thread.start()
+        try:
+            self.library_thread.start()
+        except Exception:
+            with self.lock:
+                self.library_scanning = False
+                self.library_scan_error = "Audio library scan could not start"
+            raise
 
     def start(self) -> None:
         self.process = subprocess.Popen(
@@ -615,10 +640,13 @@ class ContinuousPcmPlayer:
             stderr=subprocess.PIPE,
         )
 
-    def _close_decoder(self) -> None:
+    def _close_decoder(self, *, immediate: bool = False) -> None:
         if self.decoder is not None:
             if self.decoder.poll() is None:
-                self.decoder.terminate()
+                if immediate:
+                    self.decoder.kill()
+                else:
+                    self.decoder.terminate()
                 try:
                     self.decoder.wait(timeout=2)
                 except subprocess.TimeoutExpired:
@@ -633,6 +661,7 @@ class ContinuousPcmPlayer:
     def _feed_stream(self) -> None:
         assert self.process is not None and self.process.stdin is not None
         decoder_generation = None
+        decoder_mode = None
         try:
             while not self.stop_event.is_set():
                 with self.lock:
@@ -655,8 +684,15 @@ class ContinuousPcmPlayer:
                     selected_position = self.quran_position if selected_mode == "quran" else 0.0
 
                 if self.decoder is not None and decoder_generation != selected_generation:
-                    self._close_decoder()
+                    close_started = time.monotonic()
+                    with self.lock:
+                        trace = self.seek_trace
+                    same_quran_change = decoder_mode == "quran" and selected_mode == "quran"
+                    self._close_decoder(immediate=bool(same_quran_change or (trace and trace[0] == selected_generation)))
+                    if trace and trace[0] == selected_generation:
+                        logging.info("Qur'an seek decoder closed id=%s elapsed_ms=%.0f", trace[2], (time.monotonic() - close_started) * 1000)
                     decoder_generation = None
+                    decoder_mode = None
 
                 if selected_track is None:
                     self._close_decoder()
@@ -665,13 +701,23 @@ class ContinuousPcmPlayer:
                     continue
 
                 if self.decoder is None:
-                    try:
-                        self._apply_profile(selected_mode)
-                    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                        logging.error("Could not apply %s volume profile: %s", selected_mode, exc)
+                    decoder_started = time.monotonic()
+                    with self.lock:
+                        trace = self.seek_trace
+                        reuse_quran_profile = selected_mode == "quran" and self.active_profile == "quran"
+                    if not reuse_quran_profile:
+                        try:
+                            self._apply_profile(selected_mode)
+                        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                            logging.error("Could not apply %s volume profile: %s", selected_mode, exc)
                     logging.info("Decoding %s into continuous PCM stream: %s", selected_mode, selected_track)
                     self.decoder = self._start_decoder(selected_track, selected_position)
                     decoder_generation = selected_generation
+                    decoder_mode = selected_mode
+                    with self.lock:
+                        trace = self.seek_trace
+                    if trace and trace[0] == selected_generation:
+                        logging.info("Qur'an seek decoder started id=%s elapsed_ms=%.0f", trace[2], (time.monotonic() - decoder_started) * 1000)
 
                 pcm = self.decoder.stdout.read(SILENCE_FRAMES * BYTES_PER_FRAME)
                 if pcm:
@@ -683,6 +729,11 @@ class ContinuousPcmPlayer:
                     if selected_mode == "quran":
                         with self.lock:
                             if selected_generation == self.generation:
+                                trace = self.seek_trace
+                                if trace and trace[0] == selected_generation:
+                                    self.last_seek_id = trace[2]
+                                    self.seek_trace = None
+                                    logging.info("Qur'an seek first PCM sent id=%s total_ms=%.0f", trace[2], (time.monotonic() - trace[1]) * 1000)
                                 self.quran_position += len(pcm) / (SAMPLE_RATE * BYTES_PER_FRAME)
                                 self.quran.position = self.quran_position
                                 if time.monotonic() - self.last_quran_checkpoint >= 5:
@@ -696,6 +747,7 @@ class ContinuousPcmPlayer:
                 logging.info("%s PCM playback finished: %s", selected_mode, selected_track)
                 self._close_decoder()
                 decoder_generation = None
+                decoder_mode = None
                 with self.lock:
                     if self.generation == selected_generation:
                         self.track = None
@@ -708,7 +760,7 @@ class ContinuousPcmPlayer:
                                 logging.exception("Could not resume Qur'an after Athan")
                         elif selected_mode == "quran" and self.quran:
                             try:
-                                self.quran.next()
+                                self.quran.track_finished()
                             except ValueError:
                                 self.quran.playing = False
         except (BrokenPipeError, OSError) as exc:
@@ -729,6 +781,9 @@ class ContinuousPcmPlayer:
         if self.quran is None:
             raise RuntimeError("Set the absolute Qur'an root in config/quran_settings.json")
         status = self.quran.status()
+        status["seek_ack_id"] = self.last_seek_id
+        status["library_scanning"] = self.library_scanning
+        status["library_scan_error"] = self.library_scan_error
         def clock(seconds):
             if seconds is None:
                 return "--:--"
@@ -835,7 +890,8 @@ def serve() -> None:
                         if request.get("refresh"):
                             player.refresh_quran_library()
                         with player.lock:
-                            library = player.quran.library
+                            library = {**player.quran.library, "scanning": player.library_scanning,
+                                       "scan_error": player.library_scan_error}
                         send_response(connection, {"ok": True, "library": library})
                     elif action.startswith("quran_"):
                         if player.quran is None:
@@ -860,8 +916,36 @@ def serve() -> None:
                                 player.quran.stop_playback()
                             elif action == "quran_previous":
                                 player.quran.previous()
+                            elif action == "quran_restart_track":
+                                player.quran.restart_track()
+                            elif action == "quran_previous_track":
+                                player.quran.previous_track()
+                                if not player.quran.playing:
+                                    entry = player.quran._find(player.quran.album, player.quran.track)
+                                    if entry:
+                                        player._load_quran_artwork(Path(entry["path"]))
+                            elif action == "quran_seek":
+                                if request.get("album") != player.quran.album or request.get("track") != player.quran.track:
+                                    raise ValueError("Track changed before seek")
+                                seek_id = request.get("seek_id")
+                                if not isinstance(seek_id, str) or not seek_id or len(seek_id) > 100:
+                                    raise ValueError("Invalid seek identifier")
+                                seek_started = time.monotonic()
+                                player.quran.seek(request.get("position"))
+                                if player.quran.playing:
+                                    player.seek_trace = (player.generation, seek_started, seek_id)
+                                else:
+                                    player.seek_trace = None
+                                    player.last_seek_id = seek_id
+                                logging.info("Qur'an seek accepted id=%s position=%.3f playing=%s", seek_id, player.quran.position, player.quran.playing)
                             elif action == "quran_next":
                                 player.quran.next()
+                                if not player.quran.playing:
+                                    entry = player.quran._find(player.quran.album, player.quran.track)
+                                    if entry:
+                                        player._load_quran_artwork(Path(entry["path"]))
+                            elif action == "quran_cycle_repeat_mode":
+                                player.quran.cycle_repeat_mode()
                             elif action == "quran_timer_set":
                                 player.quran_timer.configure(request.get("hours"), request.get("minutes"))
                             elif action == "quran_timer_start":

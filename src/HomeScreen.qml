@@ -9,6 +9,41 @@ ColumnLayout {
     property var quran: host.quran || ({})
     property color gold: "#ffc34d"
     property color cream: "#fff4e3"
+    readonly property string albumName: home.quran.album || ""
+    readonly property int albumSeparator: albumName.indexOf(" - ")
+    readonly property string reciterName: albumSeparator >= 0 ? albumName.slice(0, albumSeparator) : albumName
+    readonly property string recitationName: albumSeparator >= 0 ? albumName.slice(albumSeparator + 3) : ""
+    readonly property string suraTitle: home.quran.title || ""
+    function previousTap() {
+        if (previousTapTimer.running) {
+            previousTapTimer.stop()
+            host.request("quran_previous_track")
+        } else {
+            previousTapTimer.album = home.quran.album || ""
+            previousTapTimer.track = home.quran.track || ""
+            previousTapTimer.start()
+        }
+    }
+    function playbackTime(value) {
+        if (value === undefined || value === null || isNaN(Number(value))) return "--:--"
+        var s = Math.max(0, Math.floor(Number(value)))
+        return (s >= 3600 ? Math.floor(s / 3600) + ":" + ("0" + Math.floor(s / 60) % 60).slice(-2) : Math.floor(s / 60)) + ":" + ("0" + s % 60).slice(-2)
+    }
+    Timer {
+        id: previousTapTimer; interval: 600; repeat: false
+        property string album: ""; property string track: ""
+        onTriggered: if (album === home.quran.album && track === home.quran.track) host.request("quran_restart_track")
+    }
+    onQuranChanged: {
+        if (seekSlider.pending && (home.quran.seek_ack_id === seekSlider.pendingId ||
+                home.quran.album !== seekSlider.seekAlbum || home.quran.track !== seekSlider.seekTrack)) {
+            seekSlider.pending = false
+            seekTimeout.stop()
+        }
+        if (!seekSlider.dragging && !seekSlider.pending)
+            seekSlider.value = Math.max(0, Math.min(seekSlider.to, Number(home.quran.position) || 0))
+    }
+    Timer { id: seekTimeout; interval: 15000; repeat: false; onTriggered: { seekSlider.pending = false; seekSlider.value = Math.max(0, Math.min(seekSlider.to, Number(home.quran.position) || 0)) } }
     spacing: 8
 
     RowLayout {
@@ -139,51 +174,209 @@ ColumnLayout {
             }
             Rectangle { id: coverDivider; anchors.left: cover.right; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 75; color: home.gold }
             Item {
-                anchors.left: coverDivider.right; anchors.leftMargin: 12; anchors.right: playback.left; anchors.rightMargin: 12; anchors.top: parent.top; anchors.bottom: parent.bottom
+                id: titleBlock
+                anchors.left: coverDivider.right; anchors.leftMargin: 12; anchors.right: playback.left; anchors.rightMargin: 12; anchors.top: parent.top; anchors.bottom: progressRow.top
                 Column {
-                    anchors.verticalCenter: parent.verticalCenter; width: parent.width; spacing: 4
-                    Label { width: parent.width; text: home.quran.album || "No folder selected"; color: home.cream; font.pixelSize: 18; elide: Text.ElideRight }
-                    Label { width: parent.width; text: home.quran.title || "No track selected"; color: home.cream; font.pixelSize: 26; font.bold: true; elide: Text.ElideRight }
+                    anchors.top: parent.top; width: parent.width; spacing: 0
+                    Label { width: parent.width; text: home.reciterName || (home.quran.library_scanning ? "" : "No folder selected"); color: home.cream; font.pixelSize: 16; elide: Text.ElideRight }
+                    Label { width: parent.width; visible: !!home.recitationName; text: home.recitationName; color: home.cream; font.pixelSize: 15; elide: Text.ElideRight }
+                    Label { width: parent.width; text: home.suraTitle || (home.quran.library_scanning ? "Audios are being scanned" : (home.quran.library_scan_error || "No track selected")); color: home.cream; font.pixelSize: home.quran.library_scanning && !home.suraTitle ? 18 : 24; font.bold: true; elide: Text.ElideRight; transform: Translate { x: home.suraTitle ? -4 : 0; y: home.suraTitle ? 5 : 0 } }
+                    Label { width: parent.width; visible: !!home.quran.library_scanning && !!home.quran.title; text: "Checking for audio updates…"; color: home.gold; font.pixelSize: 11; elide: Text.ElideRight }
                 }
                 MouseArea { anchors.fill: parent; onClicked: host.openQuran() }
             }
-            ColumnLayout {
+            RowLayout {
                 id: playback
-                anchors.horizontalCenter: parent.horizontalCenter; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                RowLayout {
-                    spacing: 5; Layout.alignment: Qt.AlignHCenter
+                x: (coverDivider.x + playbackDivider.x - width - 14 - repeatModeButton.width) / 2 + 62
+                anchors.top: coverDivider.top; anchors.topMargin: 1
+                spacing: 5
                     Repeater {
-                        model: [{text:"◀◀", action:"quran_previous"}, {text:home.quran.playing ? "❚❚" : "▶", action:home.quran.playing ? "quran_pause" : "quran_play"}, {text:"▶▶", action:"quran_next"}]
+                        model: 3
                         Button {
                             id: playbackButton
-                            Layout.preferredWidth: 52; Layout.preferredHeight: 52; text: modelData.text; onClicked: host.request(modelData.action)
+                            Layout.preferredWidth: index === 1 ? 60 : 56; Layout.preferredHeight: index === 1 ? 60 : 56; Layout.alignment: Qt.AlignTop; padding: 0
+                            Accessible.name: index === 0 ? "Previous track or restart" : (index === 1 ? (home.quran.playing ? "Pause" : "Play") : "Next track")
+                            onClicked: {
+                                if (index === 0) home.previousTap()
+                                else {
+                                    previousTapTimer.stop()
+                                    host.request(index === 1 ? (home.quran.playing ? "quran_pause" : "quran_play") : "quran_next")
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: index === 0
+                                onClicked: home.previousTap()
+                                onDoubleClicked: {
+                                    previousTapTimer.stop()
+                                    host.request("quran_previous_track")
+                                }
+                            }
                             background: Rectangle { radius: width/2; color: index === 1 ? "#ffc354" : "#101d33"; border.color: home.gold; border.width: 2 }
-                            contentItem: Item { Label { anchors.centerIn: parent; text: playbackButton.text; color: index === 1 ? "#081830" : home.cream; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 20 } }
+                            contentItem: Item {
+                                Canvas {
+                                    anchors.centerIn: parent; width: 30; height: 30
+                                    property int buttonIndex: index
+                                    property bool playing: !!home.quran.playing
+                                    onPlayingChanged: requestPaint()
+                                    onPaint: {
+                                        var c = getContext("2d")
+                                        c.clearRect(0, 0, width, height)
+                                        c.fillStyle = buttonIndex === 1 ? "#081830" : home.cream
+                                        if (buttonIndex === 1 && playing) {
+                                            c.fillRect(8, 6, 5, 18); c.fillRect(17, 6, 5, 18)
+                                        } else if (buttonIndex === 1) {
+                                            c.beginPath(); c.moveTo(10, 5); c.lineTo(24, 15); c.lineTo(10, 25); c.closePath(); c.fill()
+                                        } else {
+                                            for (var i = 0; i < 2; ++i) {
+                                                var x = 2 + i * 13
+                                                c.beginPath()
+                                                if (buttonIndex === 0) { c.moveTo(x + 13, 6); c.lineTo(x, 15); c.lineTo(x + 13, 24) }
+                                                else { c.moveTo(x, 6); c.lineTo(x + 13, 15); c.lineTo(x, 24) }
+                                                c.closePath(); c.fill()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+            }
+            Button {
+                id: repeatModeButton
+                anchors.left: playback.right; anchors.leftMargin: 14; anchors.top: playback.top; anchors.topMargin: 6
+                width: 48; height: 48; padding: 0
+                property string mode: home.quran.repeat_mode || "stop"
+                Accessible.name: mode === "track" ? "Repeat track" : (mode === "album" ? "Repeat album" : "Stop at last track")
+                onClicked: host.request("quran_cycle_repeat_mode")
+                background: Rectangle { radius: 9; color: repeatModeButton.down ? "#544a34" : "#101d33"; border.color: home.gold; border.width: 1.5 }
+                contentItem: Item {
+                    Canvas {
+                        anchors.centerIn: parent; width: 36; height: 36
+                        property string mode: repeatModeButton.mode
+                        onModeChanged: requestPaint()
+                        onPaint: {
+                            var c = getContext("2d"); c.clearRect(0, 0, width, height)
+                            var gold = c.createLinearGradient(0, 3, 0, 34)
+                            gold.addColorStop(0, "#ffdc86"); gold.addColorStop(1, "#d79a2b")
+                            c.strokeStyle = gold; c.fillStyle = gold; c.lineWidth = 3.2; c.lineCap = "round"; c.lineJoin = "round"
+                            c.beginPath(); c.moveTo(5, 15); c.lineTo(5, 12); c.quadraticCurveTo(5, 7, 10, 7); c.lineTo(26, 7); c.stroke()
+                            c.beginPath(); c.moveTo(23, 2); c.lineTo(30, 7); c.lineTo(23, 12); c.closePath(); c.fill()
+                            c.beginPath(); c.moveTo(mode === "album" ? 26 : 17, 28); c.lineTo(9, 28); c.stroke()
+                            c.beginPath(); c.moveTo(13, 23); c.lineTo(6, 28); c.lineTo(13, 33); c.closePath(); c.fill()
+                            if (mode === "album") {
+                                c.beginPath(); c.moveTo(26, 28); c.quadraticCurveTo(32, 28, 32, 23); c.lineTo(32, 18); c.stroke()
+                                c.beginPath(); c.moveTo(12, 16); c.lineTo(18, 13); c.lineTo(24, 16); c.lineTo(18, 19); c.closePath(); c.fill()
+                                c.lineWidth = 1.7
+                                for (var i = 0; i < 2; i++) { var y = 19 + i * 3; c.beginPath(); c.moveTo(12, y); c.lineTo(18, y + 3); c.lineTo(24, y); c.stroke() }
+                            } else if (mode === "track") {
+                                c.beginPath(); c.arc(27, 27, 6.5, 0, Math.PI * 2); c.fill()
+                                c.fillStyle = "#101d33"; c.font = "bold 10px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("1", 27, 27)
+                            } else {
+                                c.fillRect(21, 21, 12, 12)
+                            }
                         }
                     }
                 }
-                Label { text: home.quran.time_display || "--:-- / --:--"; color: home.cream; font.pixelSize: 14; Layout.alignment: Qt.AlignHCenter }
             }
-            Rectangle { id: playbackDivider; anchors.left: playback.right; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 70; color: home.gold }
+            RowLayout {
+                id: progressRow
+                anchors.left: coverDivider.right; anchors.leftMargin: 12; anchors.right: playbackDivider.left; anchors.rightMargin: 10
+                anchors.bottom: parent.bottom; height: 18; spacing: 7
+                Label { text: home.playbackTime(seekSlider.value); color: home.cream; font.pixelSize: 13 }
+                Slider {
+                    id: seekSlider
+                    Layout.fillWidth: true; Layout.preferredHeight: 24
+                    from: 0; to: Math.max(0, Number(home.quran.duration) || 0)
+                    Component.onCompleted: value = Math.max(0, Math.min(to, Number(home.quran.position) || 0))
+                    enabled: to > 0 && !!home.quran.track && !home.quran.interrupted
+                    property string seekAlbum: ""
+                    property string seekTrack: ""
+                    property string pendingId: ""
+                    property bool dragging: false
+                    property bool pending: false
+                    onPressedChanged: {
+                        if (pressed) {
+                            dragging = true
+                            seekAlbum = home.quran.album || ""; seekTrack = home.quran.track || ""
+                        } else if (seekTrack && seekAlbum === home.quran.album && seekTrack === home.quran.track) {
+                            pending = true
+                            pendingId = Date.now().toString() + "-" + Math.random().toString(36).slice(2)
+                            dragging = false
+                            seekTimeout.restart()
+                            host.request("quran_seek", { album: seekAlbum, track: seekTrack, position: value, seek_id: pendingId })
+                        } else dragging = false
+                    }
+                    background: Rectangle {
+                        x: seekSlider.leftPadding; y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
+                        width: seekSlider.availableWidth; height: 5; radius: 3; color: "#617086"
+                        Rectangle { width: parent.width * seekSlider.visualPosition; height: parent.height; radius: 3; color: home.gold }
+                    }
+                    handle: Rectangle {
+                        x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
+                        y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
+                        width: 14; height: 22; radius: 7
+                        gradient: Gradient { GradientStop { position: 0; color: "#ffe5a0" } GradientStop { position: 1; color: "#ffbd42" } }
+                        border.color: "#dc9c2e"; border.width: 1
+                    }
+                }
+                Label { text: home.playbackTime(home.quran.duration); color: home.cream; font.pixelSize: 13 }
+            }
+            Rectangle { id: playbackDivider; anchors.right: quranVolume.left; anchors.rightMargin: 15; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 75; color: home.gold }
             VolumeButton {
-                anchors.left: playbackDivider.right; anchors.leftMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                id: quranVolume
+                anchors.right: parent.right; anchors.rightMargin: 227; anchors.verticalCenter: parent.verticalCenter
                 accessibleLabel: "Qur’an playback volume"
                 onClicked: host.openVolume("quran")
             }
+            Rectangle {
+                id: timerCapsule
+                anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
+                width: 202; height: 57; radius: height / 2
+                color: "#1a2636"
+                border.color: "#ffc968"; border.width: 2
+                Canvas {
+                    id: timerPressHighlight
+                    anchors.fill: parent
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    Connections { target: timerSettings; function onDownChanged() { timerPressHighlight.requestPaint() } }
+                    Connections { target: timerButton; function onDownChanged() { timerPressHighlight.requestPaint() } }
+                    onPaint: {
+                        var c = getContext("2d"), w = width, h = height, inset = 2, r = h / 2 - inset
+                        c.clearRect(0, 0, w, h)
+                        if (!timerSettings.down && !timerButton.down) return
+                        c.save(); c.beginPath()
+                        c.moveTo(inset + r, inset); c.lineTo(w - inset - r, inset)
+                        c.quadraticCurveTo(w - inset, inset, w - inset, h / 2)
+                        c.quadraticCurveTo(w - inset, h - inset, w - inset - r, h - inset)
+                        c.lineTo(inset + r, h - inset)
+                        c.quadraticCurveTo(inset, h - inset, inset, h / 2)
+                        c.quadraticCurveTo(inset, inset, inset + r, inset)
+                        c.closePath(); c.clip()
+                        c.fillStyle = "rgba(91,74,48,0.5)"
+                        if (timerSettings.down) c.fillRect(inset, inset, 56 - inset, h - 2 * inset)
+                        if (timerButton.down) c.fillRect(57, inset, w - 57 - inset, h - 2 * inset)
+                        c.restore()
+                    }
+                }
+                Rectangle { x: 56; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 36; color: home.gold }
+            }
             Button {
                 id: timerButton
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: 155; height: 57
+                anchors.right: timerCapsule.right; anchors.rightMargin: 3; anchors.verticalCenter: parent.verticalCenter
+                width: 145; height: 53
                 property int secondsShown: home.quran.timer_active ? (home.quran.timer_remaining_seconds || 0) : (home.quran.timer_duration_seconds || 0)
                 property string durationText: ("0" + Math.floor(secondsShown / 3600)).slice(-2) + ":" + ("0" + Math.floor(secondsShown / 60) % 60).slice(-2) + (home.quran.timer_active ? ":" + ("0" + secondsShown % 60).slice(-2) : "")
                 onClicked: host.request(home.quran.timer_active ? "quran_timer_cancel" : "quran_timer_start")
-                background: Rectangle { radius: height / 2; color: timerButton.down ? "#544a34" : "#1a2636"; border.color: "#ffc968"; border.width: 2 }
+                background: Item {}
                 contentItem: Row {
                     spacing: 7
                     Item {
                         width: 31; height: parent.height
                         Canvas {
                             anchors.centerIn: parent; width: 26; height: 26
+                            anchors.horizontalCenterOffset: -2
                             onPaint: {
                                 var c = getContext("2d"); c.clearRect(0, 0, width, height)
                                 c.strokeStyle = "#ffc968"; c.lineWidth = 2; c.lineCap = "round"; c.lineJoin = "round"
@@ -196,6 +389,7 @@ ColumnLayout {
                     }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                        transform: Translate { x: -7 }
                         Label { text: home.quran.timer_active ? "Stop timer" : "Start timer"; color: "#ffc34d"; font.bold: true; font.pixelSize: 16 }
                         Label { width: parent.width; text: timerButton.durationText; color: home.cream; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter }
                     }
@@ -203,7 +397,7 @@ ColumnLayout {
             }
             Button {
                 id: timerSettings
-                anchors.right: timerButton.left; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
+                anchors.left: timerCapsule.left; anchors.leftMargin: 4; anchors.verticalCenter: parent.verticalCenter
                 width: 48; height: 48; padding: 0
                 Accessible.name: "Timer settings"
                 onClicked: host.openTimer()
