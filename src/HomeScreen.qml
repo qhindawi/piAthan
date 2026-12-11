@@ -95,12 +95,6 @@ ColumnLayout {
         }
     }
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#5e687c" }
-    Label {
-        property var state: (home.info.status || {}).schedule || ({})
-        visible: !!state.state && (state.state !== "ready" || !!state.using_cache)
-        text: "Schedule: " + state.state + (state.using_cache ? " (using cached times)" : "") + (state.attempt ? "  " + state.attempt + "/" + state.max_attempts : "") + (state.next_retry ? "  next retry: " + state.next_retry.slice(11, 16) : "")
-        color: home.gold; font.pixelSize: 12; Layout.fillWidth: true
-    }
     RowLayout {
         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 230; Layout.preferredHeight: 330; spacing: 10
         Item {
@@ -152,7 +146,136 @@ ColumnLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 230; color: "#111e34"; radius: 13; border.color: "#6e7888"; clip: true
             ColumnLayout {
                 anchors.fill: parent; spacing: 0
-                Label { text: "Prayer"; color: home.gold; font.pixelSize: 23; font.bold: true; Layout.fillWidth: true; Layout.preferredHeight: 46; leftPadding: 24; verticalAlignment: Text.AlignVCenter }
+                Item {
+                    Layout.fillWidth: true; Layout.preferredHeight: 46
+                    Row {
+                        id: prayerHeaderRow
+                        anchors.left: parent.left; anchors.leftMargin: 24
+                        anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                        Label { text: "Prayer"; color: home.gold; font.pixelSize: 23; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                        Button {
+                            id: retryArrow
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 44; height: 44; padding: 0
+                            visible: host.scheduleFetchFailed || host.scheduleRetryBusy || host.scheduleFetchSucceeded
+                            enabled: host.scheduleFetchFailed && !!host.scheduleToken && !host.scheduleRetryBusy
+                            hoverEnabled: true
+                            readonly property string actionHint: retryInfo.retriesExhausted ? "Start a new retry cycle" : "Retry now"
+                            Accessible.name: host.scheduleFetchSucceeded ? "Prayer times updated"
+                                : host.scheduleRetryBusy ? "Fetching prayer times" : actionHint
+                            onClicked: host.retrySchedule()
+                            background: Item {}
+                            contentItem: Item {
+                                Canvas {
+                                    id: arrowDrawing
+                                    visible: !host.scheduleFetchSucceeded
+                                    anchors.centerIn: parent; width: 26; height: 26
+                                    opacity: retryArrow.down ? 0.7 : 1
+                                    onPaint: {
+                                        var ctx = getContext("2d")
+                                        ctx.clearRect(0, 0, width, height)
+                                        ctx.strokeStyle = home.gold; ctx.fillStyle = home.gold
+                                        ctx.lineWidth = 2.4; ctx.lineCap = "round"
+                                        ctx.beginPath(); ctx.arc(13, 13, 8.5, 0.4, 5.85); ctx.stroke()
+                                        ctx.beginPath(); ctx.moveTo(16, 10); ctx.lineTo(22.8, 12.5)
+                                        ctx.lineTo(23, 5); ctx.closePath(); ctx.fill()
+                                    }
+                                    NumberAnimation {
+                                        target: arrowDrawing; property: "rotation"
+                                        running: host.scheduleRetryBusy; from: 0; to: 360
+                                        duration: 950; loops: Animation.Infinite
+                                        onStopped: arrowDrawing.rotation = 0
+                                    }
+                                }
+                                Canvas {
+                                    anchors.centerIn: parent; width: 26; height: 26
+                                    visible: host.scheduleFetchSucceeded
+                                    onVisibleChanged: if (visible) requestPaint()
+                                    onPaint: {
+                                        var ctx = getContext("2d")
+                                        ctx.clearRect(0, 0, width, height)
+                                        ctx.strokeStyle = "#71d9a0"; ctx.lineWidth = 2.2
+                                        ctx.lineCap = "round"; ctx.lineJoin = "round"
+                                        ctx.beginPath(); ctx.arc(13, 13, 10, 0, 2 * Math.PI); ctx.stroke()
+                                        ctx.beginPath(); ctx.moveTo(8, 13); ctx.lineTo(11.5, 16.5)
+                                        ctx.lineTo(18, 9.5); ctx.stroke()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Button {
+                        id: retryInfo
+                        anchors.left: prayerHeaderRow.right; anchors.leftMargin: -12; anchors.top: parent.top
+                        width: 32; height: retriesExhausted ? parent.height : 32; padding: 0
+                        visible: host.scheduleFetchFailed || host.scheduleRequestPending
+                            || (host.scheduleRetryBusy && statusInfo.attempt > 1)
+                        hoverEnabled: true
+                        readonly property var statusInfo: host.scheduleStatus
+                        readonly property bool retriesExhausted: !host.scheduleRequestPending && statusInfo.state === "failed"
+                            && statusInfo.max_attempts > 0 && statusInfo.attempt === statusInfo.max_attempts
+                        readonly property string attemptText: statusInfo.attempt && statusInfo.max_attempts
+                            ? "Attempt " + statusInfo.attempt + " of " + statusInfo.max_attempts
+                            : "Attempt number unavailable"
+                        readonly property string nextAttemptText: host.scheduleRequestPending ? "Retry requested"
+                            : statusInfo.state === "fetching" ? "Fetch in progress"
+                            : statusInfo.next_retry ? "Next attempt at " + statusInfo.next_retry.slice(11, 16)
+                            : statusInfo.state === "ready" ? "Schedule up to date" : "No further attempt scheduled in this cycle"
+                        Accessible.name: retriesExhausted ? "All schedule fetch attempts failed" : "Retry information"
+                        Accessible.description: attemptText + ". " + nextAttemptText
+                        background: Item {}
+                        contentItem: Item {
+                            Rectangle {
+                                id: infoGlyph
+                                anchors.left: parent.left; anchors.top: parent.top; anchors.leftMargin: 1; anchors.topMargin: 3
+                                width: 17; height: 17; radius: 9
+                                color: retryInfo.down ? "#55452e" : "#111e34"; border.color: home.gold
+                                Text {
+                                    anchors.centerIn: parent; text: "i"; color: home.gold
+                                    font.pixelSize: 13; font.bold: true
+                                }
+                            }
+                            Canvas {
+                                anchors.horizontalCenter: infoGlyph.horizontalCenter
+                                anchors.top: infoGlyph.bottom; anchors.topMargin: 3
+                                width: infoGlyph.width; height: infoGlyph.height
+                                visible: retryInfo.retriesExhausted
+                                onVisibleChanged: if (visible) requestPaint()
+                                onPaint: {
+                                    var ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    ctx.fillStyle = "#ff6767"; ctx.beginPath()
+                                    ctx.moveTo(width / 2, 0); ctx.lineTo(width, height)
+                                    ctx.lineTo(0, height); ctx.closePath(); ctx.fill()
+                                    ctx.fillStyle = "#111e34"
+                                    ctx.fillRect(width / 2 - 1, 6, 2, 5)
+                                    ctx.fillRect(width / 2 - 1, 13, 2, 2)
+                                }
+                            }
+                        }
+                        ToolTip {
+                            id: retryTip
+                            parent: retryInfo
+                            x: infoGlyph.x + infoGlyph.width + 6
+                            y: infoGlyph.y + (infoGlyph.height - height) / 2
+                            readonly property bool showArrowHint: retryArrow.enabled && retryArrow.hovered && !retryInfo.hovered
+                            visible: retryInfo.visible && (showArrowHint || retryInfo.hovered || touchTip.running)
+                            closePolicy: Popup.NoAutoClose
+                            margins: 8; padding: 10
+                            text: showArrowHint ? retryArrow.actionHint : retryInfo.attemptText + "\n" + retryInfo.nextAttemptText
+                            background: Rectangle {
+                                radius: 10; color: "#ed2a2734"; border.color: "#df9f88"; border.width: 1
+                            }
+                            contentItem: Label {
+                                text: retryTip.text
+                                color: "#fff0e4"; font.pixelSize: 14; wrapMode: Text.Wrap
+                            }
+                        }
+                        onClicked: touchTip.restart()
+                        onVisibleChanged: if (!visible) touchTip.stop()
+                        Timer { id: touchTip; interval: 4000 }
+                    }
+                }
                 Repeater {
                     model: home.info.rows || []
                     Rectangle {

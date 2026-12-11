@@ -58,6 +58,33 @@ def extract_conf_data(html: str) -> dict:
     return data
 
 
+def parse_pdf_calendar(text: str, year: int) -> CalendarDays:
+    """Read the six published columns from the mosque's English annual PDF."""
+    text = " ".join(text.split())
+    if not re.search(r"\bFajr Shur[u\u00fb]q Dhuhr Asr Maghrib Isha\b", text, re.I):
+        raise ValueError("Unrecognized prayer columns in Mawaqit annual PDF")
+    parts = re.split(r"(?<!\S)(\d{4}-\d{2}-\d{2})(?!\S)", text)
+    days = CalendarDays()
+    for key, row in zip(parts[1::2], parts[2::2]):
+        if date.fromisoformat(key).year != year:
+            continue
+        # The Day column on Fridays includes a separate congregational time.
+        row = re.sub(r"\bSalat al-jumua\s+\d{2}:\d{2}\b", "", row, flags=re.I)
+        values = re.findall(r"(?<!\S)\d{2}:\d{2}(?!\S)", row)
+        if len(values) != 6:
+            raise ValueError(f"Expected six prayer calendar columns for {key}")
+        for value in values:
+            datetime.strptime(value, "%H:%M")
+        entry = dict(zip(("Fajr", "sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"), values))
+        # Some monthly pages repeat the first day of the following month.
+        if key in days and days[key] != entry:
+            raise ValueError(f"Conflicting prayer times for {key}")
+        days[key] = entry
+    if len(days) != 365 + isleap(year):
+        raise ValueError(f"Incomplete Mawaqit annual PDF for {year}: {len(days)} dates")
+    return days
+
+
 def fetch_year_calendar() -> dict[str, dict[str, str]]:
     cache_buster = int(time.time())
     mosque_url = get_mosque_url()
@@ -69,18 +96,23 @@ def fetch_year_calendar() -> dict[str, dict[str, str]]:
             "Pragma": "no-cache",
         },
     )
-    with urlopen(request, timeout=30) as response:
-        data = extract_conf_data(response.read().decode("utf-8"))
-
-    if data.get("timezone") != "Europe/Berlin":
-        raise ValueError(f"Unexpected Mawaqit timezone: {data.get('timezone')!r}")
-
     today = datetime.now(TIMEZONE).date()
-    calendar = data.get("calendar")
-    if not isinstance(calendar, list) or len(calendar) < 12:
-        raise ValueError("Mawaqit page does not contain a complete yearly calendar")
+    html = ""
+    try:
+        with urlopen(request, timeout=30) as response:
+            html = response.read().decode("utf-8")
+        data = extract_conf_data(html)
+    except (OSError, ValueError) as exc:
+        logging.info("Reading the published Mawaqit annual PDF: %s", exc)
+        provider = MawaqitPdfHijriProvider.from_config(PROJECT_DIR / "config" / "hijri.json", mosque_url)
+        days = parse_pdf_calendar(provider.fetch_text(), today.year)
+        # Current mosque pages still publish coordinates for the weather panel.
+        data = dict(re.findall(r"\blet\s+(latitude|longitude)\s*=\s*(-?[\d.]+)\s*;", html))
+    else:
+        if data.get("timezone") != "Europe/Berlin":
+            raise ValueError(f"Unexpected Mawaqit timezone: {data.get('timezone')!r}")
+        days = _parse_page_calendar(data.get("calendar"), today)
 
-    days = CalendarDays()
     try:
         latitude, longitude = float(data["latitude"]), float(data["longitude"])
         if math.isfinite(latitude) and math.isfinite(longitude) and -90 <= latitude <= 90 and -180 <= longitude <= 180:
@@ -91,6 +123,13 @@ def fetch_year_calendar() -> dict[str, dict[str, str]]:
                              "source_url": mosque_url}
     except (KeyError, TypeError, ValueError):
         pass
+    return days
+
+
+def _parse_page_calendar(calendar, today: date) -> CalendarDays:
+    if not isinstance(calendar, list) or len(calendar) < 12:
+        raise ValueError("Mawaqit page does not contain a complete yearly calendar")
+    days = CalendarDays()
     for month_number, month_data in enumerate(calendar[:12], start=1):
         if not isinstance(month_data, dict):
             raise ValueError(f"Invalid calendar data for month {month_number}")
@@ -130,7 +169,7 @@ def fetch_year_calendar() -> dict[str, dict[str, str]]:
     return days
 
 
-def retry(operation, label: str, attempts: int = 5, interval: int = 600, on_status=None):
+def retry(operation, label: str, attempts: int = 5, interval: int = 600, on_status=None, wait_for_retry=None):
     """Retry an operation, logging every attempt and returning None on failure."""
     for attempt in range(1, attempts + 1):
         if on_status:
@@ -150,7 +189,10 @@ def retry(operation, label: str, attempts: int = 5, interval: int = 600, on_stat
                           max_attempts=attempts, next_retry=next_retry, last_error=str(exc))
             if attempt < attempts:
                 logging.warning("Retrying %s in %d seconds", label, interval)
-                time.sleep(interval)
+                if wait_for_retry is None:
+                    time.sleep(interval)
+                elif not wait_for_retry(interval):
+                    return None
     logging.error("%s failed after %d attempts", label, attempts)
     return None
 
@@ -325,16 +367,7 @@ class YearCalendarManager:
         self._hijri_thread.start()
 
     def refresh_from_web(self) -> dict[str, str]:
-        self.schedule_status("fetching")
-        try:
-            days = fetch_year_calendar()
-            result = self.write_year_calendar(days)
-        except Exception as exc:
-            self.schedule_status("failed", last_error=str(exc))
-            raise
-        self.schedule_status("ready", last_error=None, using_cache=False,
-                             last_success=datetime.now(TIMEZONE).isoformat())
-        return result
+        return self.write_year_calendar(fetch_year_calendar())
 
     def load_today(self) -> dict[str, str] | None:
         try:

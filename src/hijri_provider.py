@@ -93,11 +93,14 @@ class MawaqitPdfHijriProvider:
             raise ValueError("Hijri PDF configuration does not match the selected mosque")
         return cls(config["pdf_url"])
 
-    def fetch_year(self, year: int) -> dict[str, dict]:
+    def fetch_text(self) -> str:
         request = Request(self.url, headers={"User-Agent": "piAthan/1.0",
                                              "Cache-Control": "no-cache", "Pragma": "no-cache"})
         with urlopen(request, timeout=30) as response:
             data = response.read(5_000_001)
         if len(data) > 5_000_000 or not data.startswith(b"%PDF-"):
             raise ValueError("Mawaqit calendar response is not a valid-sized PDF")
-        return parse_pdf_text(extract_pdf_text(data), year)
+        return extract_pdf_text(data)
+
+    def fetch_year(self, year: int) -> dict[str, dict]:
+        return parse_pdf_text(self.fetch_text(), year)

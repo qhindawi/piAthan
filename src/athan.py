@@ -8,6 +8,7 @@ import logging
 import socket
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, time as clock_time, timedelta
 from pathlib import Path
@@ -213,85 +214,115 @@ def play_athan(audio: AudioController, event_name: str, track: Path | None = Non
         logging.exception("Could not play %s", event_name)
 
 
-def refresh_in_background(manager: YearCalendarManager, state: ScheduleState) -> None:
-    request_date = datetime.now(TIMEZONE).date()
-    def publish(status, **details):
-        if datetime.now(TIMEZONE).date() == request_date:
-            manager.schedule_status(status, using_cache=bool(state.get(request_date)), **details)
-    result = retry(
-        manager.refresh_from_web,
-        "startup year-calendar fetch",
-        attempts=5,
-        interval=600,
-        on_status=publish,
-    )
-    if result:
-        current = manager.load_today()
-        if current:
-            state.set(current)
+class ScheduleFetcher:
+    """One worker owns calendar I/O and the shared automatic/manual attempt budget."""
 
+    def __init__(self, manager, state):
+        self.manager = manager
+        self.state = state
+        self.request_path = manager.cache_dir / "schedule-refresh.request"
+        self.token = None
 
-def update_schedule_in_background(manager, state, date_value, operation, label):
-    """Retry network work off the scheduler thread and reject stale results."""
-    def publish(status, **details):
-        if datetime.now(TIMEZONE).date() == date_value:
-            manager.schedule_status(status, using_cache=bool(state.get(date_value)), **details)
-    result = retry(operation, label, attempts=5, interval=600, on_status=publish)
-    if result and datetime.now(TIMEZONE).date() == date_value:
-        current = manager.load_today()
-        if current:
-            state.set(current, date_value)
-            manager.schedule_status("ready", using_cache=(label == "midnight calendar rollover"),
-                                    last_error=None)
-            return
-    if datetime.now(TIMEZONE).date() == date_value:
-        cached = state.get(date_value)
-        manager.schedule_status("using_cached_times" if cached else "failed",
-                                using_cache=bool(cached),
-                                last_error=f"{label} failed after all retries")
+    def take_request(self):
+        claimed = self.request_path.with_suffix(".processing")
+        try:
+            self.request_path.replace(claimed)
+            token = claimed.read_text(encoding="ascii")
+            claimed.unlink()
+        except FileNotFoundError:
+            return False
+        except (OSError, UnicodeError) as exc:
+            logging.warning("Could not read schedule refresh request: %s", exc)
+            return False
+        return bool(self.token and token == self.token)
+
+    def cycle(self, day, operation, label):
+        # Mark each real web attempt so the dashboard can also see fast attempts
+        # that start and finish between two status polls.
+        if operation == self.manager.rollover_at_midnight and not self.manager.year_path(day.year).is_file():
+            operation = self.manager.refresh_from_web
+        fetch_started_ms = None
+
+        def publish(status, **details):
+            nonlocal fetch_started_ms
+            if status == "fetching":
+                fetch_started_ms = (time.time_ns() // 1_000_000
+                                    if operation != self.manager.rollover_at_midnight else None)
+            self.token = uuid.uuid4().hex if status != "fetching" else None
+            if datetime.now(TIMEZONE).date() == day:
+                cached = status != "ready" and bool(self.state.get(day))
+                if status == "ready" and fetch_started_ms is not None:
+                    details["last_success"] = datetime.now(TIMEZONE).isoformat()
+                self.manager.schedule_status(status, using_cache=cached,
+                                             request_token=self.token, fetch_started_ms=fetch_started_ms,
+                                             fetch_finished_ms=(time.time_ns() // 1_000_000
+                                                                if fetch_started_ms and status != "fetching" else None),
+                                             **details)
+
+        def wait_for_retry(seconds):
+            deadline = time.monotonic() + seconds
+            while datetime.now(TIMEZONE).date() == day:
+                if self.take_request() or time.monotonic() >= deadline:
+                    return True
+                time.sleep(min(1, max(0, deadline - time.monotonic())))
+            return False
+
+        def fetch():
+            nonlocal operation
+            current = operation
+            # A failed local rollover needs a fresh calendar on the next attempt.
+            if current == self.manager.rollover_at_midnight:
+                try:
+                    return current()
+                except Exception:
+                    operation = self.manager.refresh_from_web
+                    raise
+            return current()
+
+        result = retry(fetch, label, on_status=publish, wait_for_retry=wait_for_retry)
+        if result and datetime.now(TIMEZONE).date() == day:
+            self.state.set(result, day)
+        return bool(result)
+
+    def run(self):
+        now = datetime.now(TIMEZONE)
+        day = now.date()
+        verify_due = now.time() < VERIFY_TIME
+        operation = self.manager.refresh_from_web
+        label = "startup year-calendar fetch"
+        recovery_at = None
+        while True:
+            if operation is not None:
+                ok = self.cycle(day, operation, label)
+                # A web cycle spanning 00:01 already covers daily verification.
+                if operation != self.manager.rollover_at_midnight or not ok:
+                    verify_due = datetime.now(TIMEZONE).time() < VERIFY_TIME
+                recovery_at = time.monotonic() + 600 if not ok and not self.state.get(day) else None
+                operation = None
+            now = datetime.now(TIMEZONE)
+            if day != now.date():
+                day = now.date()
+                verify_due = True
+                operation = self.manager.rollover_at_midnight
+                label = "midnight calendar rollover"
+            elif verify_due and now.time() >= VERIFY_TIME:
+                verify_due = False
+                operation = self.manager.verify_today_and_repair
+                label = "daily calendar verification"
+            elif self.take_request() or (recovery_at is not None and time.monotonic() >= recovery_at):
+                operation = self.manager.refresh_from_web
+                label = "calendar refresh"
+            else:
+                time.sleep(1)
 
 
 def main() -> None:
     configure_logging()
     logging.info("Athan scheduler started")
     manager = YearCalendarManager(CACHE_DIR)
-    state = ScheduleState()
-
-    try:
-        schedule = manager.refresh_from_web()
-        state.set(schedule)
-    except Exception:
-        logging.exception("Initial year-calendar fetch failed")
-        schedule = manager.load_today()
-        if schedule:
-            manager.schedule_status("using_cached_times", using_cache=True)
-            state.set(schedule)
-            threading.Thread(
-                target=refresh_in_background,
-                args=(manager, state),
-                daemon=True,
-            ).start()
-        else:
-            schedule = retry(
-                manager.refresh_from_web,
-                "initial year-calendar fetch",
-                attempts=5,
-                interval=600,
-            )
-            if schedule:
-                state.set(schedule)
-
-    while schedule is None:
-        logging.error("No prayer schedule available; retrying in 10 minutes")
-        time.sleep(600)
-        schedule = retry(
-            manager.refresh_from_web,
-            "initial year-calendar fetch",
-            attempts=5,
-            interval=600,
-        )
-        if schedule:
-            state.set(schedule)
+    state = ScheduleState(manager.load_today())
+    fetcher = ScheduleFetcher(manager, state)
+    threading.Thread(target=fetcher.run, daemon=True).start()
 
     audio = AudioController()
     if not audio.wait_until_ready():
@@ -308,17 +339,17 @@ def main() -> None:
         )
     else:
         logging.info("Fajr first Athan reminder disabled")
+    schedule = state.get(scheduled_date)
     fired = {
         event_name
         for event_name, event_at in scheduled_events(
             schedule, scheduled_date, fajr_settings
         )
         if event_at <= now
-    }
+    } if schedule else set()
     if fired:
         logging.info("Skipping already-passed prayers after startup: %s", sorted(fired))
 
-    verified_date = scheduled_date if now.time() >= VERIFY_TIME else None
 
     while True:
         now = datetime.now(TIMEZONE)
@@ -330,13 +361,6 @@ def main() -> None:
             fajr_settings = load_fajr_first_athan_settings()
             fajr_config_signature = config_signature()
             logging.info("Midnight rollover started for %s", scheduled_date)
-            manager.schedule_status("updating", using_cache=False)
-            threading.Thread(
-                target=update_schedule_in_background,
-                args=(manager, state, scheduled_date, manager.rollover_at_midnight,
-                      "midnight calendar rollover"), daemon=True,
-            ).start()
-            verified_date = None
 
         updated_schedule = state.get(scheduled_date)
         if updated_schedule:
@@ -363,14 +387,6 @@ def main() -> None:
                 fajr_settings.enabled,
                 fajr_settings.minutes_before_fajr,
             )
-
-        if verified_date != scheduled_date and now.time() >= VERIFY_TIME:
-            threading.Thread(
-                target=update_schedule_in_background,
-                args=(manager, state, scheduled_date, manager.verify_today_and_repair,
-                      "00:01 daily prayer-time verification"), daemon=True,
-            ).start()
-            verified_date = scheduled_date
 
         if schedule is None:
             # Never schedule yesterday's times against the new date.

@@ -8,6 +8,7 @@ from math import ceil
 import subprocess
 import sys
 import threading
+from tempfile import NamedTemporaryFile
 from datetime import datetime
 from pathlib import Path
 
@@ -145,6 +146,25 @@ class DashboardBridge(QObject):
                 result = {"ok": False, "error": str(exc)}
             self.result.emit("audio", json.dumps(result))
         threading.Thread(target=worker, daemon=True).start()
+
+    @pyqtSlot(str, result=bool)
+    def requestScheduleRefresh(self, token):
+        if not token:
+            return False
+        cache = ROOT / "cache"
+        temp = None
+        try:
+            with NamedTemporaryFile("w", dir=cache, encoding="ascii", delete=False) as out:
+                temp = Path(out.name)
+                out.write(token)
+            temp.replace(cache / "schedule-refresh.request")
+            return True
+        except OSError as exc:
+            print(f"Could not request schedule refresh: {exc}", file=sys.stderr, flush=True)
+            return False
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
 
     @pyqtSlot(result=bool)
     def requestWeatherRefresh(self):
