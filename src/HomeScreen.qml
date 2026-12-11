@@ -51,7 +51,7 @@ ColumnLayout {
         Label { text: home.info.clock || "--:--"; color: home.cream; font.pixelSize: 66; font.bold: true; Layout.preferredWidth: 220; horizontalAlignment: Text.AlignHCenter }
         Rectangle { color: home.gold; Layout.preferredWidth: 1; Layout.preferredHeight: 55 }
         ColumnLayout {
-            Layout.fillWidth: true; spacing: 5
+            Layout.fillWidth: true; spacing: 2
             RowLayout {
                 Layout.fillWidth: true; spacing: 9
                 DateIcon { kind: "hijri"; Layout.preferredWidth: 27; Layout.preferredHeight: 27 }
@@ -60,7 +60,23 @@ ColumnLayout {
             RowLayout {
                 Layout.fillWidth: true; spacing: 9
                 DateIcon { kind: "calendar"; Layout.preferredWidth: 27; Layout.preferredHeight: 27 }
-                Label { text: home.info.date || ""; color: home.cream; font.pixelSize: 19; elide: Text.ElideRight; Layout.fillWidth: true }
+                Label { id: gregorianDate; text: home.info.date || ""; color: home.cream; font.pixelSize: 19; elide: Text.ElideRight; Layout.fillWidth: true }
+            }
+            Item {
+                Layout.fillWidth: true; Layout.preferredHeight: 1
+                Rectangle {
+                    width: gregorianDate.x + Math.min(gregorianDate.contentWidth, gregorianDate.width)
+                    height: parent.height
+                    color: home.gold; opacity: 0.35
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 9
+                DateIcon { kind: "sunrise"; Layout.preferredWidth: 27; Layout.preferredHeight: 23 }
+                Label {
+                    text: home.info.sunrise || "--:--"; color: home.cream; font.pixelSize: 18
+                    Accessible.name: home.info.sunrise ? "Sunrise " + home.info.sunrise : "Sunrise unavailable"
+                }
             }
         }
         Rectangle { color: home.gold; Layout.preferredWidth: 1; Layout.preferredHeight: 55 }
@@ -122,12 +138,8 @@ ColumnLayout {
             }
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: Math.max(74, parent.height * 0.21); spacing: 2; width: parent.width - 24
-                Label { width: parent.width; text: "Next prayer"; horizontalAlignment: Text.AlignHCenter; color: home.cream; font.pixelSize: 26 }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                    Label { id: prayerName; text: home.info.nextName || "Unavailable"; color: home.gold; font.pixelSize: 40; font.bold: true }
-                    Label { text: home.info.nextName ? "in" : ""; color: home.cream; font.pixelSize: 26; anchors.baseline: prayerName.baseline }
-                }
+                Label { width: parent.width; text: home.info.showDuha ? "Duha" : (home.info.nextName || "Unavailable"); horizontalAlignment: Text.AlignHCenter; color: home.gold; font.pixelSize: 40; font.bold: true }
+                Label { width: parent.width; text: home.info.showDuha ? "time in" : (home.info.nextName ? "Prayer in" : "Next prayer"); horizontalAlignment: Text.AlignHCenter; color: home.cream; font.pixelSize: 26 }
                 Text { width: parent.width; height: 76; text: home.info.countdown || "--:--:--"; color: home.cream; font.pixelSize: 66; minimumPixelSize: 28; fontSizeMode: Text.HorizontalFit; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }
             VolumeButton {

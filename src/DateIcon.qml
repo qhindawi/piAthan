@@ -24,6 +24,14 @@ Canvas {
                 else c.lineTo(25 + radius * Math.cos(angle), 8 + radius * Math.sin(angle))
             }
             c.closePath(); c.fill()
+        } else if (kind === "sunrise") {
+            c.beginPath(); c.arc(10, 23, 6, Math.PI, 2 * Math.PI); c.fill()
+            c.beginPath(); c.moveTo(1.5, 25); c.lineTo(19, 25)
+            c.moveTo(10, 12); c.lineTo(10, 14)
+            c.moveTo(2, 15); c.lineTo(4, 17)
+            c.moveTo(18, 15); c.lineTo(16, 17); c.stroke()
+            c.beginPath(); c.moveTo(25, 22); c.lineTo(25, 8)
+            c.moveTo(21, 12); c.lineTo(25, 8); c.lineTo(29, 12); c.stroke()
         } else {
             c.beginPath(); c.moveTo(7, 8); c.lineTo(25, 8); c.quadraticCurveTo(28, 8, 28, 11)
             c.lineTo(28, 26); c.quadraticCurveTo(28, 29, 25, 29); c.lineTo(7, 29)

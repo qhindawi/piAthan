@@ -19,6 +19,29 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
+def duha_target(schedule: dict, settings: dict, now: datetime) -> datetime | None:
+    """Return today's target only during the interval from Fajr to Duha."""
+    minutes = settings.get("minutes_after_sunrise")
+    if settings.get("enabled") is not True or type(minutes) is not int or minutes <= 0:
+        return None
+    now = now.astimezone(TIMEZONE)
+    times = schedule.get("times")
+    if schedule.get("date") != now.date().isoformat() or not isinstance(times, dict):
+        return None
+    try:
+        clocks = (times["Fajr"], times.get("sunrise") or times.get("Shuruq"), times["Dhuhr"])
+        fajr, sunrise, dhuhr = (
+            datetime.combine(now.date(), datetime.strptime(value, "%H:%M").time(), TIMEZONE)
+            for value in clocks
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    if fajr >= sunrise or minutes * 60 >= (dhuhr - sunrise).total_seconds():
+        return None
+    target = sunrise + timedelta(minutes=minutes)
+    return target if fajr <= now < target else None
+
+
 def prayer_rows(cache_dir: Path, reminder_path: Path, now: datetime) -> list[dict]:
     """Show each prayer's first future occurrence; missing dates stay unavailable."""
     if now.tzinfo is None:

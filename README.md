@@ -151,6 +151,21 @@ python3 src/set_Fajr_first_athan.py off 0
 
 The first value enables or disables the reminder. The second value is the number of minutes before official Fajr. The helper writes `config/Fajr_first_athan.json`; `athan.py` notices the change automatically, so a service restart is not required.
 
+### Configure the Duha countdown
+
+On the Pi, run the helper to turn the countdown on or off. Choosing `on` prompts for a positive whole number of minutes after sunrise.
+
+```bash
+cd /home/qais/piAthan
+python3 src/set_duha_time.py
+```
+
+For example, `python3 src/set_duha_time.py on 20` sets a 20-minute wait. To disable the countdown, run `python3 src/set_duha_time.py off`. The helper saves `enabled` and `minutes_after_sunrise` in `config/duha_time.json`. The running dashboard picks up changes on its next refresh.
+
+At Fajr the dashboard shows **Duha** on the first line and **time in** on the second. It counts down to today's MAWAQIT sunrise from `cache/today_prayer_times.json` plus the configured wait. For example, with sunrise at `08:18` and a 20-minute wait, the countdown shows `00:20:00` at sunrise and switches to Dhuhr at `08:38`. Duha is a display-only event.
+
+The dashboard uses the regular prayer countdown when Duha is disabled, today's required times are missing, or the chosen Duha time falls at or after Dhuhr.
+
 ### Configure the output and permanent sound tunnel
 
 Log in as `qais` locally or through a session that starts PipeWire, then inspect available outputs:

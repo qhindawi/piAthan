@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from math import ceil
 import subprocess
 import sys
 import threading
@@ -14,7 +15,7 @@ from PyQt5.QtCore import QObject, QTimer, QUrl, pyqtProperty, pyqtSignal, pyqtSl
 from PyQt5.QtGui import QGuiApplication
 from PyQt5.QtQml import QQmlApplicationEngine
 
-from dashboard_schedule import TIMEZONE, prayer_rows
+from dashboard_schedule import TIMEZONE, duha_target, prayer_rows
 from dashboard_transport import audio_request
 from quran_artwork import extract_artwork
 
@@ -98,9 +99,18 @@ class DashboardBridge(QObject):
                 except ValueError:
                     pass
         next_time, next_row = min(next_events, default=(None, None), key=lambda event: event[0])
-        remaining = max(0, int(next_time - now.timestamp())) if next_time is not None else None
+        schedule = read_json(ROOT / "cache" / "today_prayer_times.json")
+        duha = duha_target(schedule, read_json(ROOT / "config" / "duha_time.json"), now)
+        if duha is not None:
+            remaining = ceil((duha - now).total_seconds())
+        else:
+            remaining = max(0, int(next_time - now.timestamp())) if next_time is not None else None
         countdown = (f"{remaining // 3600:02}:{remaining // 60 % 60:02}:{remaining % 60:02}"
                      if remaining is not None else "--:--:--")
+        times = schedule.get("times")
+        sunrise = None
+        if schedule.get("date") == now.date().isoformat() and isinstance(times, dict):
+            sunrise = times.get("sunrise") or times.get("Shuruq")
         self._data = {
             **self._data,
             "clock": now.strftime("%H:%M"),
@@ -108,9 +118,11 @@ class DashboardBridge(QObject):
             "rows": rows,
             "nextPrayer": f"{next_row['name']}  {next_row['time']}" if next_row else "Schedule unavailable",
             "nextName": next_row["name"] if next_row else None,
+            "showDuha": duha is not None,
             "countdown": countdown,
             "weather": weather,
-            "schedule": read_json(ROOT / "cache" / "today_prayer_times.json"),
+            "schedule": schedule,
+            "sunrise": sunrise,
             "status": read_json(ROOT / "cache" / "status.json"),
         }
         self.changed.emit()
