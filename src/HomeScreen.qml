@@ -152,7 +152,7 @@ ColumnLayout {
                         id: prayerHeaderRow
                         anchors.left: parent.left; anchors.leftMargin: 24
                         anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                        Label { text: "Prayer"; color: home.gold; font.pixelSize: 23; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
+                        Label { id: prayerHeading; text: "Prayer"; color: home.gold; font.pixelSize: 23; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
                         Button {
                             id: retryArrow
                             anchors.verticalCenter: parent.verticalCenter
@@ -274,6 +274,64 @@ ColumnLayout {
                         onClicked: touchTip.restart()
                         onVisibleChanged: if (!visible) touchTip.stop()
                         Timer { id: touchTip; interval: 4000 }
+                    }
+                    Item {
+                        id: mosqueHeader
+                        anchors.left: prayerHeaderRow.left
+                        // 44 px for the arrow plus the info button's 20 px overhang.
+                        anchors.leftMargin: prayerHeading.width + 64 + 8
+                        anchors.right: parent.right; anchors.rightMargin: 16
+                        anchors.top: parent.top; anchors.bottom: parent.bottom
+                        readonly property string name: (home.info.schedule || {}).mosque_name || ""
+                        readonly property int separator: name.search(/\s+[-\u2013\u2014]\s+/)
+                        visible: name.length > 0 && width > 40
+                        Column {
+                            id: mosqueLabels
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(0, Math.min(parent.width - 39,
+                                Math.ceil(Math.max(mosquePrimary.implicitWidth, mosqueSecondary.implicitWidth))))
+                            Text {
+                                id: mosquePrimary
+                                width: parent.width; textFormat: Text.PlainText
+                                text: mosqueHeader.separator < 0 ? mosqueHeader.name : mosqueHeader.name.slice(0, mosqueHeader.separator)
+                                font.pixelSize: 16; font.weight: Font.DemiBold; color: home.cream
+                                elide: Text.ElideRight; horizontalAlignment: Text.AlignLeft
+                            }
+                            Text {
+                                id: mosqueSecondary
+                                width: parent.width; visible: text.length > 0; textFormat: Text.PlainText
+                                text: mosqueHeader.separator < 0 ? "" : mosqueHeader.name.slice(mosqueHeader.separator).replace(/^\s+[-\u2013\u2014]\s+/, "")
+                                font.pixelSize: 13; color: "#cec9bd"
+                                elide: Text.ElideRight; horizontalAlignment: Text.AlignLeft
+                            }
+                        }
+                        Canvas {
+                            anchors.right: mosqueLabels.left; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter; width: 31; height: 30
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.strokeStyle = home.gold; ctx.lineWidth = 1.5
+                                ctx.lineJoin = "round"; ctx.lineCap = "round"
+                                // Dome, prayer hall and three arched openings.
+                                ctx.beginPath(); ctx.moveTo(2, 27); ctx.lineTo(2, 17)
+                                ctx.lineTo(23, 17); ctx.moveTo(4, 17)
+                                ctx.bezierCurveTo(4, 11, 12, 12, 13, 6)
+                                ctx.bezierCurveTo(14, 12, 22, 11, 22, 17)
+                                for (var x = 5; x <= 17; x += 6) {
+                                    ctx.moveTo(x, 27); ctx.lineTo(x, 22)
+                                    ctx.arc(x + 2, 22, 2, Math.PI, 2 * Math.PI)
+                                    ctx.lineTo(x + 4, 27)
+                                }
+                                // One slim minaret with a balcony and a pointed cap.
+                                ctx.moveTo(24, 27); ctx.lineTo(24, 10)
+                                ctx.moveTo(28, 27); ctx.lineTo(28, 10)
+                                ctx.moveTo(23, 10); ctx.lineTo(29, 10)
+                                ctx.moveTo(24, 9); ctx.lineTo(24, 6); ctx.lineTo(26, 2)
+                                ctx.lineTo(28, 6); ctx.lineTo(28, 9)
+                                ctx.moveTo(1, 27); ctx.lineTo(29, 27); ctx.stroke()
+                            }
+                        }
                     }
                 }
                 Repeater {

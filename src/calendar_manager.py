@@ -13,6 +13,7 @@ import threading
 import time
 from calendar import isleap
 from datetime import date, datetime, timedelta
+from html import unescape
 from json import JSONDecoder, JSONDecodeError
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -34,6 +35,7 @@ PRAYERS = ("Fajr", "Dhuhr", "Asr", "Maghrib", "Isha")
 class CalendarDays(dict):
     """Prayer rows with location metadata from the same mosque page."""
     location = None
+    mosque_name = None
 
 
 def get_mosque_url() -> str:
@@ -113,6 +115,10 @@ def fetch_year_calendar() -> dict[str, dict[str, str]]:
             raise ValueError(f"Unexpected Mawaqit timezone: {data.get('timezone')!r}")
         days = _parse_page_calendar(data.get("calendar"), today)
 
+    # The public page title contains the published name even on PDF-backed calendars.
+    title = re.search(r"<title\b[^>]*>\s*([^<>]+?)\s*\|\s*MAWAQIT\b[^<>]*</title>", html, re.I)
+    if title:
+        days.mosque_name = " ".join(unescape(title.group(1)).split())
     try:
         latitude, longitude = float(data["latitude"]), float(data["longitude"])
         if math.isfinite(latitude) and math.isfinite(longitude) and -90 <= latitude <= 90 and -180 <= longitude <= 180:
@@ -273,6 +279,11 @@ class YearCalendarManager:
                 "updated_at": datetime.now(TIMEZONE).isoformat(),
                 "days": remaining,
             }
+            mosque_name = getattr(days, "mosque_name", None)
+            if not mosque_name and prior.get("source_url") == payload["source_url"]:
+                mosque_name = prior.get("mosque_name")
+            if mosque_name:
+                payload["mosque_name"] = mosque_name
             if prior.get("source_url") == get_mosque_url() and isinstance(prior.get("hijri_source"), dict):
                 payload["hijri_source"] = {**prior["hijri_source"], "cached": True}
             self._write_json(path, payload)
@@ -281,9 +292,9 @@ class YearCalendarManager:
                 self._write_json(self.cache_dir / "mosque_location.json", location)
             self._delete_old_year_files(today.year)
         logging.info("Saved rolling year calendar: %s (%d days)", path, len(remaining))
-        return self._write_today(remaining)
+        return self._write_today(remaining, mosque_name)
 
-    def _write_today(self, days: dict[str, dict[str, str]]) -> dict[str, str]:
+    def _write_today(self, days: dict[str, dict[str, str]], mosque_name: str | None = None) -> dict[str, str]:
         today_key = datetime.now(TIMEZONE).date().isoformat()
         day = days.get(today_key)
         if not day:
@@ -308,6 +319,8 @@ class YearCalendarManager:
                 "updated_at": datetime.now(TIMEZONE).isoformat(),
                 "times": times,
             }
+            if mosque_name:
+                payload["mosque_name"] = mosque_name
             if isinstance(day.get("hijri"), dict):
                 payload["hijri"] = {**day["hijri"], "cached": True}
             elif (previous.get("date") == today_key and previous.get("source_url") == get_mosque_url()
@@ -393,7 +406,7 @@ class YearCalendarManager:
             payload["updated_at"] = datetime.now(TIMEZONE).isoformat()
             self._write_json(path, payload)
         logging.info("Removed dates before %s from %s", today.isoformat(), path)
-        return self._write_today(days)
+        return self._write_today(days, payload.get("mosque_name") if payload.get("source_url") == get_mosque_url() else None)
 
     def verify_today_and_repair(self) -> dict[str, str]:
         fresh_days = fetch_year_calendar()
@@ -405,6 +418,15 @@ class YearCalendarManager:
         if current_today != fresh_today:
             logging.warning("Today prayer times changed; replacing the rolling year calendar")
             return self.write_year_calendar(fresh_days)
+        name = getattr(fresh_days, "mosque_name", None)
+        if name:
+            with self._cache_lock:
+                try:
+                    cached = json.loads(self.today_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    cached = {}
+            if cached.get("mosque_name") != name or cached.get("source_url") != get_mosque_url():
+                return self.write_year_calendar(fresh_days)
         logging.info("Today's prayer times verified successfully")
         self._start_hijri_refresh(datetime.now(TIMEZONE).date())
         return current_today
