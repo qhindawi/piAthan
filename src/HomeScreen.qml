@@ -139,7 +139,9 @@ ColumnLayout {
             VolumeButton {
                 anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.leftMargin: 14; anchors.bottomMargin: 14
                 accessibleLabel: "Prayer volume"
-                onClicked: host.openVolume("athan")
+                level: host.audio.profiles && host.audio.profiles.athan !== undefined ? host.audio.profiles.athan : -1
+                onRefreshRequested: host.request("volume_profiles_status")
+                onSetLevel: host.request("volume_profile_set", { profile: "athan", value: value })
             }
         }
         Rectangle {
@@ -520,7 +522,9 @@ ColumnLayout {
                 id: quranVolume
                 anchors.right: parent.right; anchors.rightMargin: 227; anchors.verticalCenter: parent.verticalCenter
                 accessibleLabel: "Qur’an playback volume"
-                onClicked: host.openVolume("quran")
+                level: host.audio.profiles && host.audio.profiles.quran !== undefined ? host.audio.profiles.quran : -1
+                onRefreshRequested: host.request("volume_profiles_status")
+                onSetLevel: host.request("volume_profile_set", { profile: "quran", value: value })
             }
             Rectangle {
                 id: timerCapsule

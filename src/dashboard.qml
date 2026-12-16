@@ -13,7 +13,6 @@ ApplicationWindow {
     property var audio: window.dashboardData.audio || ({})
     property var quran: audio.quran || ({})
     property var library: audio.library || ({ albums: [] })
-    property string volumeProfile: "athan"
 
     function request(action, args) { dashboard.command(action, args || {}) }
     readonly property var scheduleStatus: (dashboardData.status || {}).schedule || ({})
@@ -83,10 +82,9 @@ ApplicationWindow {
     function openWeather() { weatherPopup.open() }
     function openTimer() { timerPopup.open() }
     function openQuran() { request("quran_library"); quranPopup.open() }
-    function openVolume(profile) {
-        volumeProfile = profile
-        request("volume_profiles_status")
-        prayerVolumePopup.open()
+    Timer {
+        interval: 5000; repeat: true; running: true; triggeredOnStart: true
+        onTriggered: request("volume_profiles_status")
     }
     Timer {
         interval: 1000; repeat: true; running: true; triggeredOnStart: true
@@ -117,66 +115,4 @@ ApplicationWindow {
     WeatherPopup { id: weatherPopup; weather: window.dashboardData.weather || ({}); bridge: dashboard }
     TimerPopup { id: timerPopup; host: window; quran: window.quran }
     QuranPopup { id: quranPopup; host: window; bridge: dashboard; library: window.library; quran: window.quran; preview: window.dashboardData.album_preview || ({}) }
-    Popup {
-        id: prayerVolumePopup
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(420, parent.width - 32); height: 210
-        padding: 22
-        modal: true
-        focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        Overlay.modal: Rectangle { color: "#60030a14" }
-        background: Rectangle {
-            radius: 16
-            color: "#b3142238"
-            border.color: "#b9d1ad6a"
-            border.width: 1
-            GlossSheen {}
-        }
-        contentItem: ColumnLayout {
-            spacing: 12
-            RowLayout {
-                Layout.fillWidth: true
-                Label { text: volumeProfile === "athan" ? "Athan volume" : "Qur'an playback volume"; color: "#fff0d6"; font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
-                Button {
-                    id: closePrayerVolume
-                    Layout.preferredWidth: 48; Layout.preferredHeight: 48
-                    text: "×"
-                    Accessible.name: "Close volume"
-                    onClicked: prayerVolumePopup.close()
-                    background: Rectangle { color: closePrayerVolume.down ? "#59485970" : "transparent"; radius: 8 }
-                    contentItem: Text { text: closePrayerVolume.text; color: "#fff0d6"; font.pixelSize: 32; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-            }
-            Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#d2ac61" }
-            RowLayout {
-                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 14
-                Button {
-                    id: prayerVolumeDown
-                    Layout.preferredWidth: 68; Layout.preferredHeight: 68
-                    text: "−"
-                    Accessible.name: "Decrease volume"
-                    onClicked: request("volume_profile_step", { profile: volumeProfile, delta: -0.05 })
-                    background: Rectangle { radius: 12; color: prayerVolumeDown.down ? "#b36b7c8e" : "#805a687c"; border.color: "#806f8090" }
-                    contentItem: Text { text: prayerVolumeDown.text; color: "#fff0d6"; font.pixelSize: 36; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-                Label {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                    text: audio.profiles && audio.profiles[volumeProfile] !== undefined ? Math.round(audio.profiles[volumeProfile] * 100) + "%" : "--"
-                    color: "#fff0d6"; font.pixelSize: 42
-                }
-                Button {
-                    id: prayerVolumeUp
-                    Layout.preferredWidth: 68; Layout.preferredHeight: 68
-                    text: "+"
-                    Accessible.name: "Increase volume"
-                    onClicked: request("volume_profile_step", { profile: volumeProfile, delta: 0.05 })
-                    background: Rectangle { radius: 12; color: prayerVolumeUp.down ? "#b36b7c8e" : "#805a687c"; border.color: "#806f8090" }
-                    contentItem: Text { text: prayerVolumeUp.text; color: "#fff0d6"; font.pixelSize: 36; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                }
-            }
-        }
-    }
 }

@@ -61,6 +61,9 @@ class DashboardBridge(QObject):
     def __init__(self):
         super().__init__()
         self._data = {}
+        self._volume_busy = False
+        self._queued_volumes = {}
+        self._confirmed_volumes = {}
         self._album_preview_generation = 0
         self.result.connect(self._on_result)
         self.timer = QTimer(self)
@@ -131,6 +134,14 @@ class DashboardBridge(QObject):
     @pyqtSlot(str, str)
     def _on_result(self, key, encoded):
         result = json.loads(encoded)
+        if key == "volume":
+            self._volume_busy = False
+            if result.get("ok"):
+                self._confirmed_volumes = result["profiles"]
+            result["profiles"] = {**self._confirmed_volumes, **self._queued_volumes}
+            key = "audio"
+            if self._queued_volumes:
+                self._send_next_volume()
         if key == "audio":
             # Keep the last known player state visible during transient errors.
             result = {**self._data.get("audio", {}), **result}
@@ -139,12 +150,38 @@ class DashboardBridge(QObject):
 
     @pyqtSlot(str, "QVariantMap")
     def command(self, action, arguments):
+        if action == "volume_profile_set":
+            profile = arguments["profile"]
+            self._queued_volumes[profile] = arguments["value"]
+            audio = self._data.get("audio", {})
+            profiles = {**audio.get("profiles", {}), profile: arguments["value"]}
+            self._data = {**self._data, "audio": {**audio, "profiles": profiles}}
+            self.changed.emit()
+            if not self._volume_busy:
+                self._send_next_volume()
+        elif action == "volume_profiles_status":
+            if not self._volume_busy:
+                self._send_next_volume()
+        else:
+            self._send_audio(action, arguments, "audio")
+
+    def _send_next_volume(self):
+        # Serialize writes and keep only the latest drag position per profile.
+        self._volume_busy = True
+        if self._queued_volumes:
+            profile = next(iter(self._queued_volumes))
+            self._send_audio("volume_profile_set",
+                             {"profile": profile, "value": self._queued_volumes.pop(profile)}, "volume")
+        else:
+            self._send_audio("volume_profiles_status", {}, "volume")
+
+    def _send_audio(self, action, arguments, result_key):
         def worker():
             try:
                 result = audio_request(SOCKET, {"action": action, **dict(arguments)})
             except (OSError, RuntimeError, ValueError) as exc:
                 result = {"ok": False, "error": str(exc)}
-            self.result.emit("audio", json.dumps(result))
+            self.result.emit(result_key, json.dumps(result))
         threading.Thread(target=worker, daemon=True).start()
 
     @pyqtSlot(str, result=bool)
