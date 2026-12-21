@@ -101,7 +101,24 @@ ApplicationWindow {
         anchors.fill: parent; color: "#081830"
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 16; spacing: 8
-            HomeScreen { Layout.fillWidth: true; Layout.fillHeight: true; host: window }
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                HomeScreen {
+                    anchors.fill: parent
+                    host: window
+                    visible: !htmlLoader.item || !htmlLoader.item.online
+                }
+                Loader {
+                    id: htmlLoader
+                    anchors.fill: parent
+                    visible: !!item && item.online
+                    Component.onCompleted: {
+                        if (typeof useClassicWeb !== "undefined" && useClassicWeb)
+                            setSource("ClassicWeb.qml", {host: window})
+                    }
+                }
+            }
 
         }
         Rectangle {

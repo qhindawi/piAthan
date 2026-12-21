@@ -1,0 +1,464 @@
+* {
+    box-sizing:border-box
+}
+
+:root {
+    --gold:#ffc34d;
+    --cream:#fff4e3;
+    --panel:#111e34
+}
+
+body {
+    margin:0;
+    padding:0;
+    height:100vh;
+    display:grid;
+    grid-template-rows:85px minmax(0,1fr) 124px;
+    gap:8px;
+    background:#081830;
+    color:var(--cream);
+    font:16px "DejaVu Sans",sans-serif;
+    font-variant-numeric:tabular-nums
+}
+
+button {
+    color:inherit;
+    background:transparent;
+    border:0;
+    font:inherit;
+    cursor:pointer;
+    min-height:44px;
+    min-width:44px
+}
+
+button:active {
+    filter:brightness(.78)
+}
+
+button:focus-visible,input:focus-visible {
+    outline:2px solid white
+}
+
+header,footer,#weather,#dates div,nav,.progress,.capsule,#tableHead,#playerTop {
+    display:flex;
+    align-items:center
+}
+
+header {
+    border-bottom:1px solid #667080;
+    gap:16px
+}
+
+#clock {
+    font-size:clamp(42px,6.45vw,66px);
+    text-align:center;
+    width:22%
+}
+
+#dates {
+    border-inline:1px solid var(--gold);
+    padding-inline:16px;
+    flex:1;
+    font-size:18px
+}
+
+#dates canvas {
+    width:24px;
+    height:24px;
+    margin-right:8px
+}
+
+#dates div:nth-child(2) {
+    width:max-content;
+    border-bottom:1px solid #8a6935
+}
+
+#weather {
+    text-align:left;
+    gap:8px
+}
+
+#temp {
+    font-size:30px
+}
+
+small,#metadata span,#metadata strong {
+    display:block
+}
+
+main {
+    display:grid;
+    grid-template-columns:43% 1fr;
+    gap:10px;
+    min-height:0
+}
+
+#nextCard {
+    position:relative;
+    text-align:center;
+    display:flex;
+    align-items:center;
+    flex-direction:column
+}
+
+.arch {
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    z-index:-1
+}
+
+#lantern {
+    height:20%;
+    margin-top:1%;
+    object-fit:contain
+}
+
+h1 {
+    color:var(--gold);
+    font-size:40px;
+    margin:0
+}
+
+#subtitle {
+    font-size:26px
+}
+
+#countdown {
+    font-size:clamp(40px,6.45vw,66px)
+}
+
+.volume {
+    border:2px solid var(--gold);
+    border-radius:50%;
+    width:48px;
+    height:48px;
+    flex:none;
+    background:#101d33;
+    display:grid;
+    place-items:center
+}
+
+.volume svg {
+    width:28px;
+    height:28px
+}
+
+#nextCard .volume {
+    position:absolute;
+    bottom:14px;
+    left:14px
+}
+
+#table,footer {
+    border:1px solid #6e7888;
+    border-radius:13px;
+    background:var(--panel)
+}
+
+#table {
+    display:flex;
+    flex-direction:column;
+    overflow:hidden
+}
+
+#tableHead {
+    height:46px;
+    padding:0 12px;
+    color:var(--gold);
+    gap:3px
+}
+
+#tableHead>b {
+    font-size:23px
+}
+
+#mosque {
+    margin-left:auto;
+    text-align:right;
+    font-size:15px;
+    white-space:pre-line;
+    color:var(--cream)
+}
+
+#retry,#info {
+    color:var(--gold)
+}
+
+.spin {
+    display:inline-block;
+    animation:rotate .95s linear infinite
+}
+
+@keyframes rotate {
+    to {
+        transform:rotate(360deg)
+    }
+}
+
+#rows {
+    flex:1;
+    display:grid;
+    grid-template-rows:repeat(5,1fr)
+}
+
+.prayer {
+    display:grid;
+    align-items:center;
+    grid-template-columns:38px 1fr auto auto 70px;
+    gap:8px;
+    padding:0 10px;
+    border-top:1px solid #555e72
+}
+
+.prayer b,.prayer strong {
+    font-size:23px
+}
+
+.prayer small {
+    text-align:center
+}
+
+.active {
+    background:#55452e
+}
+
+footer {
+    padding:9px;
+    gap:12px
+}
+
+#art {
+    width:80px;
+    height:80px;
+    border:1px solid var(--gold);
+    border-radius:6px;
+    background:#233746 center/contain no-repeat
+}
+
+#player {
+    flex:1;
+    min-width:0;
+    border-inline:1px solid var(--gold);
+    padding:0 10px
+}
+
+#playerTop {
+    justify-content:space-between
+}
+
+#metadata {
+    min-width:0;
+    text-align:left;
+    padding:0
+}
+
+#metadata>* {
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis
+}
+
+#title {
+    font-size:24px
+}
+
+#scan {
+    color:var(--gold)
+}
+
+nav {
+    gap:4px
+}
+
+nav button,.capsule {
+    border:2px solid var(--gold);
+    border-radius:40px
+}
+
+nav button {
+    width:50px;
+    height:50px;
+    padding:0
+}
+
+#play {
+    background:var(--gold);
+    color:#101d33;
+    width:56px;
+    height:56px;
+    font-size:22px
+}
+
+#repeat {
+    border-radius:9px;
+    color:var(--gold)
+}
+
+.progress {
+    gap:6px;
+    font-size:13px
+}
+
+input {
+    accent-color:var(--gold)
+}
+
+#seek {
+    flex:1;
+    min-width:0;
+    margin:0;
+    height:44px
+}
+
+.capsule {
+    color:var(--gold);
+    padding:2px
+}
+
+.capsule button:first-child {
+    border-right:1px solid var(--gold);
+    font-size:24px
+}
+
+.capsule small {
+    color:var(--cream)
+}
+
+#volumePanel,#tip {
+    position:fixed;
+    z-index:5;
+    padding:8px;
+    border:1px solid #c6a066;
+    border-radius:14px;
+    background:linear-gradient(130deg,#727f93d9,#182438ed 48%);
+    text-align:center
+}
+
+#level {
+    display:block;
+    -webkit-appearance:slider-vertical;
+    width:44px;
+    height:128px;
+    margin:auto
+}
+
+#tip {
+    font-size:14px;
+    white-space:pre-line
+}
+
+[hidden] {
+    display:none!important
+}
+
+@media(max-width:850px) {
+    body {
+        padding:8px
+    }
+    footer {
+        gap:5px
+    }
+    #art {
+        width:50px;
+        height:50px
+    }
+    .prayer {
+        gap:4px;
+        grid-template-columns:28px 1fr auto auto 50px
+    }
+    .prayer b,.prayer strong {
+        font-size:18px
+    }
+    #dates {
+        font-size:15px
+    }
+}
+
+#nextCard {
+    isolation:isolate
+}
+
+#rows canvas {
+    max-width:100%
+}
+
+#metadata {
+    flex:1;
+    overflow:hidden
+}
+
+#art,nav {
+    flex-shrink:0
+}
+
+#retry:disabled {
+    opacity:1
+}
+
+#info {
+    line-height:1
+}
+
+.progress {
+    min-height:26px
+}
+
+#mosqueIcon {
+    margin-left:auto;
+    margin-right:6px
+}
+
+#mosque {
+    margin-left:0;
+    text-align:left
+}
+
+#timer {
+    display:flex;
+    align-items:center;
+    gap:6px
+}
+
+.capsule {
+    overflow:hidden
+}
+
+.capsule button:active {
+    background:#615039
+}
+
+#repeat canvas {
+    vertical-align:middle
+}
+
+.popup {
+    position:fixed; z-index:10; inset:10% 10%; padding:24px;
+    border:1px solid #d8ae68; border-radius:16px;
+    background:linear-gradient(135deg,#405671ed,#101d33f2);
+    box-shadow:0 12px 45px #000b; color:var(--cream); overflow:hidden
+}
+.popup h2 { text-align:center; margin:0 0 16px; color:var(--gold) }
+.popup h3 { margin:10px 0 }
+.popupClose { position:absolute; right:12px; top:8px; font-size:32px; color:var(--cream) }
+.weatherSummary { display:flex; align-items:center; gap:24px; border:1px solid var(--gold); border-radius:12px; padding:14px }
+.weatherSummary div { flex:1 }
+.weatherSummary strong { display:block; font-size:28px }
+.weatherSummary>b { font-size:48px }
+.hourly { display:flex; gap:8px; overflow-x:auto }
+.hour { min-width:92px; border:1px solid #71829a; border-radius:10px; padding:8px; text-align:center; background:#152840e6 }
+.hour.current { border-color:var(--gold); background:#55452e }
+.hour canvas { width:62px; height:52px; display:block; margin:auto }
+.hour b { display:block; margin-top:8px }
+.popup>small { display:block; text-align:center; margin:12px }
+.action { border:1px solid var(--gold); border-radius:9px; color:var(--gold); padding:8px 14px; margin:4px; min-height:44px }
+.quranSelect { display:grid; grid-template-columns:180px 1fr; gap:24px }
+.quranSelect>div:first-child { border:1px solid var(--gold); border-radius:10px; background:#1a3842 center/contain no-repeat; min-height:180px }
+.quranSelect label { display:block; font-weight:bold; margin-bottom:12px }
+select,.timerFields input { display:block; width:100%; margin-top:5px; padding:12px; border:1px solid var(--gold); border-radius:9px; background:#162b45; color:var(--cream); font:inherit }
+.smallPopup { inset:25% 25%; text-align:center }
+.timerFields { display:flex; gap:14px }
+.timerFields label { flex:1 }
+.timerFields input { font-size:22px; text-align:center }
+

@@ -126,7 +126,7 @@ The implementation must:
 7. persist the last selected album, track, and playback position in a small config/state file;
 8. rescan on startup and on explicit refresh, without interrupting current playback unless the selected file disappears.
 
-The Qur’an selection popup shows artwork on the left and two dropdowns on the right: the first lists immediate folders under the configured Qur'an root (for example `Al-Husary - Hafs`); the second lists tracks in the selected folder. The open list overlays controls beneath it rather than shifting them. Refresh rescans folders and tracks. Folder browsing previews embedded artwork without interrupting playback; when artwork is unavailable, the popup displays a placeholder. Selecting a track uses the audio service's existing selection behavior. Playback, volume and timer controls remain accessible from the main screen. One tap on Previous restarts the current track; a double tap within a defined short interval selects and plays the previous track. Next selects and plays the next track.
+The Qur’an selection popup shows artwork on the left and two dropdowns on the right: the first lists immediate folders under the configured Qur'an root (for example `Al-Husary - Hafs`); the second lists tracks in the selected folder. The open list overlays controls beneath it rather than shifting them. Refresh rescans folders and tracks. Folder browsing previews embedded artwork without interrupting playback; when artwork is unavailable, the popup displays a placeholder. Selecting a track uses the audio service's existing selection behavior. Playback, volume and timer controls remain accessible from the main screen. One tap on Previous restarts the current track; a double tap within a defined short interval selects the previous track. Previous and Next preserve the playback state when changing tracks.
 
 Use the existing Unix audio socket and one continuous PipeWire stream. Do not start a second player process from the dashboard. Extend the protocol with explicit Qur’an actions and status, for example `quran_library`, `quran_play`, `quran_pause`, `quran_stop`, `quran_next`, `quran_previous`, `quran_timer_set`, `quran_timer_cancel`, and `quran_status`.
 
@@ -210,6 +210,40 @@ Publish separate atomic JSON files:
 
 The dashboard must tolerate missing, malformed, or partially replaced files. Use temporary-file-then-replace writes. Do not make the UI import scheduler or audio implementation modules.
 
+## Classic renderer and Pi trial
+
+The graphical user service starts `src/dashboard_client.py`. The shared Python
+`DashboardBridge` owns the dashboard snapshot and dispatches playback commands.
+Classic normally uses `HomeScreen.qml`. Set `"classic_renderer": "html"` alongside
+the existing `physical_output` in `config/dashboard.json` to try the local HTML
+home screen. Both versions use the same scheduler, audio service, artwork, popup
+controls and Qt session. The HTML home uses a local Qt WebChannel. It needs the
+Qt 5 WebEngine Python binding and the QtWebEngine and QtWebChannel QML modules.
+The QML home also serves as the fallback during browser startup or failure.
+To switch back, set `classic_renderer` to `"qml"` and restart the dashboard user service.
+
+When the HTML renderer is active, weather, Qur’an selection, timer settings and
+volume controls open as local HTML popups. They call the same Python bridge and
+audio service commands used by the QML fallback. The QML popup files remain part
+of the fallback until the HTML renderer has completed its Pi trial.
+
+For a whole-project trial, stage the replacement beside the working tree. Stop
+the dashboard, weather, scheduler and audio services before renaming their
+working directory. Retain the old tree under a backup name. Put the trial at
+the original service path and copy the Pi's config, audio and persistent cache
+files into it with their original ownership. Leave runtime sockets to the
+services. Start audio, scheduler and weather, then the dashboard user service.
+Check cached times, playback position, touch controls and the physical HDMI
+output. To roll back, stop those services, rename the trial aside, restore the
+old directory name and start the same services.
+
+The scheduler publishes `cache/status.json` atomically. Its status contract
+includes the last successful update, latest error, retry progress and whether
+cached data is active. Malformed audio replies and schedule data must produce
+recoverable states. Test ready, updating, retrying, cached, failed and unavailable
+schedules. Use timezone-aware prayer datetimes across midnight and DST. Exercise
+Athan priority, persistent stop-timer expiry and recovery after service restart.
+
 ## Tests and acceptance criteria
 
 Test without the physical screen, internet, or speaker using fake cache files and a fake Unix socket. Cover:
@@ -234,3 +268,7 @@ The dashboard is complete when it can remain visible on the physical touchscreen
 - `src/setting_audio_device.py` — configured output selection.
 - `src/set_volume.py` — command-line volume controls.
 - `config/Fajr_first_athan.json` — optional first-Fajr reminder.
+
+### Shared icon rendering
+
+`src/classic_web/icons.js` contains the date, prayer and weather drawing functions used by both Classic renderers. `src/DashboardIcon.qml` adapts these functions for QML views and popups. The individual DateIcon, PrayerIcon and WeatherIcon QML wrappers have been replaced by this component.
