@@ -14,10 +14,25 @@ ColumnLayout {
     readonly property string reciterName: albumSeparator >= 0 ? albumName.slice(0, albumSeparator) : albumName
     readonly property string recitationName: albumSeparator >= 0 ? albumName.slice(albumSeparator + 3) : ""
     readonly property string suraTitle: home.quran.title || ""
+    function previousTap() {
+        if (previousTapTimer.running) {
+            previousTapTimer.stop()
+            host.request("quran_previous_track")
+        } else {
+            previousTapTimer.album = home.quran.album || ""
+            previousTapTimer.track = home.quran.track || ""
+            previousTapTimer.start()
+        }
+    }
     function playbackTime(value) {
         if (value === undefined || value === null || isNaN(Number(value))) return "--:--"
         var s = Math.max(0, Math.floor(Number(value)))
         return (s >= 3600 ? Math.floor(s / 3600) + ":" + ("0" + Math.floor(s / 60) % 60).slice(-2) : Math.floor(s / 60)) + ":" + ("0" + s % 60).slice(-2)
+    }
+    Timer {
+        id: previousTapTimer; interval: 600; repeat: false
+        property string album: ""; property string track: ""
+        onTriggered: if (album === home.quran.album && track === home.quran.track) host.request("quran_restart_track")
     }
     onQuranChanged: {
         if (seekSlider.pending && (home.quran.seek_ack_id === seekSlider.pendingId ||
@@ -39,12 +54,12 @@ ColumnLayout {
             Layout.fillWidth: true; spacing: 2
             RowLayout {
                 Layout.fillWidth: true; spacing: 9
-                DashboardIcon { category: "date"; kind: "hijri"; Layout.preferredWidth: 27; Layout.preferredHeight: 27 }
+                DateIcon { kind: "hijri"; Layout.preferredWidth: 27; Layout.preferredHeight: 27 }
                 Label { text: home.info.schedule && home.info.schedule.hijri ? home.info.schedule.hijri.day + " " + home.info.schedule.hijri.month + " " + home.info.schedule.hijri.year + " AH" : "Hijri date unavailable"; color: home.cream; font.pixelSize: 20; elide: Text.ElideRight; Layout.fillWidth: true }
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 9
-                DashboardIcon { category: "date"; kind: "calendar"; Layout.preferredWidth: 27; Layout.preferredHeight: 27 }
+                DateIcon { kind: "calendar"; Layout.preferredWidth: 27; Layout.preferredHeight: 27 }
                 Label { id: gregorianDate; text: home.info.date || ""; color: home.cream; font.pixelSize: 19; elide: Text.ElideRight; Layout.fillWidth: true }
             }
             Item {
@@ -57,7 +72,7 @@ ColumnLayout {
             }
             RowLayout {
                 Layout.fillWidth: true; spacing: 9
-                DashboardIcon { category: "date"; kind: "sunrise"; Layout.preferredWidth: 27; Layout.preferredHeight: 23 }
+                DateIcon { kind: "sunrise"; Layout.preferredWidth: 27; Layout.preferredHeight: 23 }
                 Label {
                     text: home.info.sunrise || "--:--"; color: home.cream; font.pixelSize: 18
                     Accessible.name: home.info.sunrise ? "Sunrise " + home.info.sunrise : "Sunrise unavailable"
@@ -69,7 +84,7 @@ ColumnLayout {
             Layout.preferredWidth: 285; Layout.fillHeight: true
             RowLayout {
                 anchors.fill: parent
-                DashboardIcon { category: "weather"; weatherCode: home.info.weather && home.info.weather.current ? home.info.weather.current.weather_code : null; Layout.preferredWidth: 80; Layout.preferredHeight: 70 }
+                WeatherIcon { weatherCode: home.info.weather && home.info.weather.current ? home.info.weather.current.weather_code : null; Layout.preferredWidth: 80; Layout.preferredHeight: 70 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Label { text: home.info.weather && home.info.weather.current ? home.info.weather.current.temperature_c + "°C" : "--°C"; color: home.cream; font.pixelSize: 30; font.bold: true }
@@ -329,7 +344,7 @@ ColumnLayout {
                         Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: "#626376" }
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 17; anchors.rightMargin: 12; spacing: 8
-                            DashboardIcon { category: "prayer"; kind: modelData.name; Layout.preferredWidth: 38; Layout.preferredHeight: 38 }
+                            PrayerIcon { prayer: modelData.name; Layout.preferredWidth: 38; Layout.preferredHeight: 38 }
                             Label { text: modelData.name; color: home.cream; font.pixelSize: 23; font.bold: true; Layout.preferredWidth: 100 }
                             Label { text: modelData.relative_day ? modelData.relative_day + " at" : "unavailable"; color: home.cream; font.pixelSize: 14; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
                             Label { text: modelData.time || "--:--"; color: home.cream; font.pixelSize: 25; font.bold: true; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
@@ -377,9 +392,20 @@ ColumnLayout {
                             Layout.preferredWidth: index === 1 ? 60 : 56; Layout.preferredHeight: index === 1 ? 60 : 56; Layout.alignment: Qt.AlignTop; padding: 0
                             Accessible.name: index === 0 ? "Previous track or restart" : (index === 1 ? (home.quran.playing ? "Pause" : "Play") : "Next track")
                             onClicked: {
-                                if (index === 0) dashboard.backTapped()
-                                else if (index === 1) dashboard.togglePlayback()
-                                else dashboard.nextTrack()
+                                if (index === 0) home.previousTap()
+                                else {
+                                    previousTapTimer.stop()
+                                    host.request(index === 1 ? (home.quran.playing ? "quran_pause" : "quran_play") : "quran_next")
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: index === 0
+                                onClicked: home.previousTap()
+                                onDoubleClicked: {
+                                    previousTapTimer.stop()
+                                    host.request("quran_previous_track")
+                                }
                             }
                             background: Rectangle { radius: width/2; color: index === 1 ? "#ffc354" : "#101d33"; border.color: home.gold; border.width: 2 }
                             contentItem: Item {
@@ -417,7 +443,7 @@ ColumnLayout {
                 width: 48; height: 48; padding: 0
                 property string mode: home.quran.repeat_mode || "stop"
                 Accessible.name: mode === "track" ? "Repeat track" : (mode === "album" ? "Repeat album" : "Stop at last track")
-                onClicked: dashboard.cycleRepeat()
+                onClicked: host.request("quran_cycle_repeat_mode")
                 background: Rectangle { radius: 9; color: repeatModeButton.down ? "#544a34" : "#101d33"; border.color: home.gold; border.width: 1.5 }
                 contentItem: Item {
                     Canvas {
@@ -539,7 +565,7 @@ ColumnLayout {
                 width: 145; height: 53
                 property int secondsShown: home.quran.timer_active ? (home.quran.timer_remaining_seconds || 0) : (home.quran.timer_duration_seconds || 0)
                 property string durationText: ("0" + Math.floor(secondsShown / 3600)).slice(-2) + ":" + ("0" + Math.floor(secondsShown / 60) % 60).slice(-2) + (home.quran.timer_active ? ":" + ("0" + secondsShown % 60).slice(-2) : "")
-                onClicked: dashboard.toggleSleepTimer()
+                onClicked: host.request(home.quran.timer_active ? "quran_timer_cancel" : "quran_timer_start")
                 background: Item {}
                 contentItem: Row {
                     spacing: 7

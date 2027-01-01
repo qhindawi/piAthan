@@ -122,7 +122,7 @@ Popup {
                     Label { text: popup.weather.current ? popup.weather.current.condition : "Weather unavailable"; color: popup.cream; font.pixelSize: 25; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
                 }
                 Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: "#8e7753" }
-                DashboardIcon { category: "weather"; weatherCode: popup.weather.current ? popup.weather.current.weather_code : null; layeredClouds: true; Layout.preferredWidth: 115; Layout.preferredHeight: 95 }
+                WeatherIcon { weatherCode: popup.weather.current ? popup.weather.current.weather_code : null; layeredClouds: true; Layout.preferredWidth: 115; Layout.preferredHeight: 95 }
                 Label { text: popup.weather.current && popup.weather.current.temperature_c !== undefined ? popup.weather.current.temperature_c + "°C" : "--°C"; color: popup.cream; font.pixelSize: 48; font.bold: true; Layout.preferredWidth: 170; horizontalAlignment: Text.AlignHCenter }
             }
         }
@@ -146,7 +146,7 @@ Popup {
                     ColumnLayout {
                         anchors.fill: parent; anchors.margins: 7; spacing: 2
                         Label { text: modelData.time ? modelData.time.slice(11, 16) : "--:--"; color: popup.cream; font.pixelSize: 17; font.bold: true; Layout.alignment: Qt.AlignHCenter }
-                        DashboardIcon { category: "weather"; weatherCode: modelData.weather_code; layeredClouds: true; Layout.preferredWidth: 65; Layout.preferredHeight: 52; Layout.alignment: Qt.AlignHCenter }
+                        WeatherIcon { weatherCode: modelData.weather_code; layeredClouds: true; Layout.preferredWidth: 65; Layout.preferredHeight: 52; Layout.alignment: Qt.AlignHCenter }
                         Label { text: modelData.temperature_c !== undefined ? modelData.temperature_c + "°C" : "--°C"; color: popup.cream; font.pixelSize: 21; font.bold: true; Layout.alignment: Qt.AlignHCenter }
                     }
                 }
