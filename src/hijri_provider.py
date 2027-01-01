@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 DEFAULT_MOSQUE_URL = "https://mawaqit.net/en/haus-des-friedens-dr-lslm-wuppertal-42103-germany"
@@ -93,8 +93,15 @@ class MawaqitPdfHijriProvider:
             raise ValueError("Hijri PDF configuration does not match the selected mosque")
         return cls(config["pdf_url"])
 
-    def fetch_text(self) -> str:
-        request = Request(self.url, headers={"User-Agent": "piAthan/1.0",
+    def url_for_year(self, year: int) -> str:
+        parts = urlsplit(self.url)
+        query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+                 if key not in ("year", "month")]
+        query.append(("year", str(year)))
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+
+    def fetch_text(self, year: int) -> str:
+        request = Request(self.url_for_year(year), headers={"User-Agent": "piAthan/1.0",
                                              "Cache-Control": "no-cache", "Pragma": "no-cache"})
         with urlopen(request, timeout=30) as response:
             data = response.read(5_000_001)
@@ -103,4 +110,4 @@ class MawaqitPdfHijriProvider:
         return extract_pdf_text(data)
 
     def fetch_year(self, year: int) -> dict[str, dict]:
-        return parse_pdf_text(self.fetch_text(), year)
+        return parse_pdf_text(self.fetch_text(year), year)

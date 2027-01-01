@@ -27,6 +27,7 @@ class PublishedCalendarTests(unittest.TestCase):
              patch.object(calendar.MawaqitPdfHijriProvider, "from_config") as provider:
             provider.return_value.fetch_text.return_value = annual_text(year)
             days = calendar.fetch_year_calendar()
+            provider.return_value.fetch_text.assert_called_once_with(year)
         self.assertEqual(len(days), (date(year + 1, 1, 1) - date(year, 1, 1)).days)
         self.assertEqual(days.location["latitude"], 51.252)
         self.assertEqual(days[f"{year}-01-01"]["sunrise"], "08:25")

@@ -107,7 +107,7 @@ def fetch_year_calendar() -> dict[str, dict[str, str]]:
     except (OSError, ValueError) as exc:
         logging.info("Reading the published Mawaqit annual PDF: %s", exc)
         provider = MawaqitPdfHijriProvider.from_config(PROJECT_DIR / "config" / "hijri.json", mosque_url)
-        days = parse_pdf_calendar(provider.fetch_text(), today.year)
+        days = parse_pdf_calendar(provider.fetch_text(today.year), today.year)
         # Current mosque pages still publish coordinates for the weather panel.
         data = dict(re.findall(r"\blet\s+(latitude|longitude)\s*=\s*(-?[\d.]+)\s*;", html))
     else:
