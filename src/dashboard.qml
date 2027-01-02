@@ -80,6 +80,7 @@ ApplicationWindow {
         onTriggered: if (window.scheduleRequestPending) window.requestedScheduleToken = ""
     }
     function openWeather() { weatherPopup.open() }
+    function openIndoor() { indoorPopup.open() }
     function openTimer() { timerPopup.open() }
     function openQuran() { request("quran_library"); quranPopup.open() }
     Timer {
@@ -112,6 +113,7 @@ ApplicationWindow {
             Label { id: errorMessage; anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; anchors.margins: 10; text: audio.ok === false ? (audio.error || "") : ""; color: "#fff0e4"; font.pixelSize: 14; wrapMode: Text.Wrap }
         }
     }
+    IndoorPopup { id: indoorPopup; bridge: dashboard; indoor: window.dashboardData.indoor || ({}) }
     WeatherPopup { id: weatherPopup; weather: window.dashboardData.weather || ({}); bridge: dashboard }
     TimerPopup { id: timerPopup; host: window; quran: window.quran }
     QuranPopup { id: quranPopup; host: window; bridge: dashboard; library: window.library; quran: window.quran; preview: window.dashboardData.album_preview || ({}) }

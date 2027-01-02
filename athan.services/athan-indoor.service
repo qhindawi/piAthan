@@ -1,0 +1,15 @@
+[Unit]
+Description=piAthan indoor temperature and humidity recorder
+After=local-fs.target
+
+[Service]
+Type=simple
+User=qais
+SupplementaryGroups=i2c
+WorkingDirectory=/home/qais/piAthan
+ExecStart=/usr/bin/python3 /home/qais/piAthan/src/indoor_service.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

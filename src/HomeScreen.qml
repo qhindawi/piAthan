@@ -6,6 +6,7 @@ ColumnLayout {
     id: home
     property var host
     property var info: host.dashboardData || ({})
+    readonly property var indoor: home.info.indoor || ({})
     property var quran: host.quran || ({})
     property color gold: "#ffc34d"
     property color cream: "#fff4e3"
@@ -47,7 +48,7 @@ ColumnLayout {
     spacing: 8
 
     RowLayout {
-        Layout.fillWidth: true; Layout.minimumHeight: 85; Layout.preferredHeight: 85; Layout.maximumHeight: 85; spacing: 18
+        Layout.fillWidth: true; Layout.minimumHeight: 85; Layout.preferredHeight: 85; Layout.maximumHeight: 85; spacing: 13
         Label { text: home.info.clock || "--:--"; color: home.cream; font.pixelSize: 66; font.bold: true; Layout.preferredWidth: 220; horizontalAlignment: Text.AlignHCenter }
         Rectangle { color: home.gold; Layout.preferredWidth: 1; Layout.preferredHeight: 55 }
         ColumnLayout {
@@ -81,10 +82,10 @@ ColumnLayout {
         }
         Rectangle { color: home.gold; Layout.preferredWidth: 1; Layout.preferredHeight: 55 }
         Item {
-            Layout.preferredWidth: 285; Layout.fillHeight: true
+            Layout.preferredWidth: 250; Layout.fillHeight: true
             RowLayout {
                 anchors.fill: parent
-                WeatherIcon { weatherCode: home.info.weather && home.info.weather.current ? home.info.weather.current.weather_code : null; Layout.preferredWidth: 80; Layout.preferredHeight: 70 }
+                WeatherIcon { weatherCode: home.info.weather && home.info.weather.current ? home.info.weather.current.weather_code : null; Layout.preferredWidth: 68; Layout.preferredHeight: 64 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Label { text: home.info.weather && home.info.weather.current ? home.info.weather.current.temperature_c + "°C" : "--°C"; color: home.cream; font.pixelSize: 30; font.bold: true }
@@ -92,6 +93,68 @@ ColumnLayout {
                 }
             }
             MouseArea { anchors.fill: parent; onClicked: host.openWeather() }
+        }
+        Rectangle { color: home.gold; Layout.preferredWidth: 1; Layout.preferredHeight: 55 }
+        Item {
+            Layout.preferredWidth: 185; Layout.fillHeight: true
+            RowLayout {
+                anchors.fill: parent
+                spacing: 10
+                Canvas {
+                    Layout.preferredWidth: 50; Layout.preferredHeight: 50
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        ctx.strokeStyle = home.gold
+                        ctx.lineWidth = 3.5
+                        ctx.lineJoin = "round"
+                        ctx.lineCap = "round"
+                        ctx.beginPath()
+                        ctx.moveTo(3, 24); ctx.lineTo(25, 5); ctx.lineTo(47, 24)
+                        ctx.moveTo(9, 19); ctx.lineTo(9, 44); ctx.lineTo(41, 44); ctx.lineTo(41, 19)
+                        ctx.moveTo(20, 44); ctx.lineTo(20, 30); ctx.lineTo(30, 30); ctx.lineTo(30, 44)
+                        ctx.stroke()
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 3
+                    Label {
+                        text: (home.indoor.temperature_c === undefined ? "--" : (Math.round(home.indoor.temperature_c * 10) / 10).toFixed(1)) + "°C"
+                        Accessible.name: "Indoor temperature " + text
+                        color: home.cream; font.pixelSize: 30; font.bold: true
+                    }
+                    RowLayout {
+                        spacing: 7
+                        Canvas {
+                            Layout.preferredWidth: 17; Layout.preferredHeight: 21
+                            onPaint: {
+                                var ctx = getContext("2d")
+                                ctx.clearRect(0, 0, width, height)
+                                ctx.strokeStyle = home.gold
+                                ctx.lineWidth = 2
+                                ctx.beginPath()
+                                ctx.moveTo(8.5, 2)
+                                ctx.bezierCurveTo(6, 6, 2, 10, 2, 13)
+                                ctx.bezierCurveTo(2, 22, 15, 22, 15, 13)
+                                ctx.bezierCurveTo(15, 10, 11, 6, 8.5, 2)
+                                ctx.stroke()
+                            }
+                        }
+                        Label {
+                            text: (home.indoor.humidity_percent === undefined ? "--" : Math.round(home.indoor.humidity_percent)) + "%"
+                            Accessible.name: "Indoor humidity " + text
+                            color: home.cream; font.pixelSize: 19
+                        }
+                    }
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                Accessible.name: "Indoor climate history"
+                Accessible.role: Accessible.Button
+                onClicked: host.openIndoor()
+            }
         }
     }
     Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: "#5e687c" }

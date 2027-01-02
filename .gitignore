@@ -3,6 +3,7 @@ __pycache__/
 
 # Runtime state created on the Pi.
 cache/
+/weather/
 logs/
 test/cache/
 test/Logs/

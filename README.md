@@ -250,6 +250,10 @@ sudo journalctl -u athan.service -n 30 --no-pager
 
 The scheduler creates `cache/` and `logs/` automatically. It first attempts a fresh yearly fetch. If the network is temporarily unavailable, it uses a valid current-day cache when one exists and retries in the background. At midnight it removes past dates from the rolling calendar; at 00:01 it checks today’s times again.
 
+When the mosque page has no inline calendar, the scheduler reads its public annual PDF. The PDF request explicitly selects the current year and all months; Hijri refreshes select the same target year independently. The prayer parser requires a complete year. If the selected PDF is stale or incomplete, inspect `cache/status.json` and `sudo journalctl -u athan.service -n 50 --no-pager`.
+
+For the year-boundary fix alone, copy `src/calendar_manager.py` and `src/hijri_provider.py` to `/home/qais/piAthan/src/` on the Pi, then run `sudo systemctl restart athan.service`. Check the journal and today's cache after restarting. Avoid replacing the Pi's existing configuration, audio or cache files during a targeted update.
+
 ## Testing
 
 ### Deploy and diagnose the complete project

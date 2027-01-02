@@ -18,6 +18,7 @@ from PyQt5.QtQml import QQmlApplicationEngine
 
 from dashboard_schedule import TIMEZONE, duha_target, prayer_rows
 from dashboard_transport import audio_request
+from indoor_history import history
 from quran_artwork import extract_artwork
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +31,24 @@ def read_json(path: Path) -> dict:
         return value if isinstance(value, dict) else {}
     except (OSError, UnicodeError, ValueError):
         return {}
+
+
+def indoor_reading(data: dict, now: datetime) -> dict:
+    """Expose only recent, successful readings to the header."""
+    if data.get("status") != "ok":
+        return {}
+    try:
+        stamp = datetime.fromisoformat(data["timestamp"])
+        if stamp.tzinfo is None or not 0 <= now.timestamp() - stamp.timestamp() <= 120:
+            return {}
+        temp, rh = data["temperature_c"], data["humidity_percent"]
+        if type(temp) not in (int, float) or type(rh) not in (int, float):
+            return {}
+        if -40 <= temp <= 125 and 0 <= rh <= 100:
+            return {"temperature_c": temp, "humidity_percent": rh}
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        pass
+    return {}
 
 
 def weather_label(code):
@@ -55,6 +74,19 @@ def weather_label(code):
 
 
 class DashboardBridge(QObject):
+    indoorHistoryReady = pyqtSignal(int, "QVariantMap")
+
+    @pyqtSlot(int, int, int, str)
+    def requestIndoorHistory(self, token, mode, page, selected):
+        def worker():
+            try:
+                data = history(ROOT / "weather/history", mode, page, selected, datetime.now(TIMEZONE))
+            except (OSError, ValueError, OverflowError):
+                data = {"warning": "History unavailable"}
+            self.indoorHistoryReady.emit(token, data)
+
+        threading.Thread(target=worker, daemon=True).start()
+
     changed = pyqtSignal()
     result = pyqtSignal(str, str)
 
@@ -125,6 +157,7 @@ class DashboardBridge(QObject):
             "showDuha": duha is not None,
             "countdown": countdown,
             "weather": weather,
+            "indoor": indoor_reading(read_json(ROOT / "weather" / "current.json"), now),
             "schedule": schedule,
             "sunrise": sunrise,
             "status": read_json(ROOT / "cache" / "status.json"),

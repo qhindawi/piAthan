@@ -212,20 +212,12 @@ The dashboard must tolerate missing, malformed, or partially replaced files. Use
 
 ## Classic renderer and Pi trial
 
-The graphical user service starts `src/dashboard_client.py`. The shared Python
+The graphical user service starts `src/dashboard_client.py`, whose
 `DashboardBridge` owns the dashboard snapshot and dispatches playback commands.
-Classic normally uses `HomeScreen.qml`. Set `"classic_renderer": "html"` alongside
-the existing `physical_output` in `config/dashboard.json` to try the local HTML
-home screen. Both versions use the same scheduler, audio service, artwork, popup
-controls and Qt session. The HTML home uses a local Qt WebChannel. It needs the
-Qt 5 WebEngine Python binding and the QtWebEngine and QtWebChannel QML modules.
-The QML home also serves as the fallback during browser startup or failure.
-To switch back, set `classic_renderer` to `"qml"` and restart the dashboard user service.
-
-When the HTML renderer is active, weather, Qur’an selection, timer settings and
-volume controls open as local HTML popups. They call the same Python bridge and
-audio service commands used by the QML fallback. The QML popup files remain part
-of the fallback until the HTML renderer has completed its Pi trial.
+The current working tree uses `HomeScreen.qml` and QML popups, with separate
+date, prayer and weather icon components. Uncommitted changes remove the HTML
+renderer; verify those changes locally and on the Pi before considering the
+dashboard migration complete.
 
 For a whole-project trial, stage the replacement beside the working tree. Stop
 the dashboard, weather, scheduler and audio services before renaming their
@@ -268,7 +260,3 @@ The dashboard is complete when it can remain visible on the physical touchscreen
 - `src/setting_audio_device.py` — configured output selection.
 - `src/set_volume.py` — command-line volume controls.
 - `config/Fajr_first_athan.json` — optional first-Fajr reminder.
-
-### Shared icon rendering
-
-`src/classic_web/icons.js` contains the date, prayer and weather drawing functions used by both Classic renderers. `src/DashboardIcon.qml` adapts these functions for QML views and popups. The individual DateIcon, PrayerIcon and WeatherIcon QML wrappers have been replaced by this component.

@@ -18,6 +18,7 @@ and the project is installed as one folder in the Pi user's home directory.
 11. Audio-output selection was added through `src/setting_audio_device.py`. The selected device and playback profile are saved in `config/audio_output.json`; the continuous audio service reloads this file without a service restart.
 12. Automatic Bluetooth playback-profile activation was enabled as requested. When the selected device exists without a playback sink during an Athan request, `athan_audio.py` uses `wpctl set-profile`, waits for the sink, and moves the existing continuous stream. The Bluetooth stack may announce the connection during this operation; activation is not attempted during ordinary service startup.
 13. `deploy_project.py` now bounds systemd commands to 15 seconds per attempt, retries them up to five times, and stops immediately after a failed daemon reload, enable, or restart.
+14. The public Mawaqit PDF fallback now requests the target year explicitly for prayer and Hijri data. A yearless URL had returned 2026 at the start of 2027; the 2027 PDF was locally verified to contain a complete year.
 
 ## Next enhancement: screen/status integration
 

@@ -29,6 +29,9 @@ date information, fetch status, retry feedback and touch-friendly popups.
   `cache/status.json`.
 - A manual retry control was added to the dashboard. It is visible when a fetch
   needs attention.
+- At the 2027 rollover, Mawaqit's PDF URL without a year returned a 2026
+  calendar. The provider now requests the target year explicitly for both
+  prayer times and Hijri dates, and removes any month filter.
 
 ### Audio
 
@@ -60,19 +63,14 @@ date information, fetch status, retry feedback and touch-friendly popups.
 - The dashboard was made independent of an open terminal through a user
   systemd service.
 - Physical HDMI output and virtual VNC output were configured separately.
-- The project began moving to a shared dashboard structure. `DashboardBridge`
-  owns the dashboard snapshot and forwards commands to the existing services.
-- `ClassicWeb.qml` and `src/classic_web/` now provide an optional local HTML
-  Classic renderer through Qt WebChannel.
-- The HTML renderer includes the Classic home screen, weather popup, Qur'an
-  selection popup, timer popup and volume popup.
-- Date, prayer and weather drawing functions are shared in
-  `src/classic_web/icons.js`. QML uses `src/DashboardIcon.qml` as its adapter.
-- The obsolete `DateIcon.qml`, `PrayerIcon.qml` and `WeatherIcon.qml` wrappers
-  were removed.
-- The HTML renderer is selected with `classic_renderer: "html"` in the local
-  `config/dashboard.json`. The QML renderer remains available as a fallback
-  while the Pi trial is in progress.
+- An HTML Classic renderer and layout/theme picker were trialed. The HTML
+  rebuild changed the player appearance and replaced the QML timer wheels and
+  library dropdowns. Its repeated popup rebuilding could interrupt selection.
+- The pre-rebuild QML dashboard was restored at the user's request. The HTML
+  renderer and both pickers were removed. The dashboard client again owns the
+  state and command bridge. The year-boundary calendar fix was retained.
+- The indoor service uses `src/sht31.py` independently of the outdoor weather
+  service. See the 2027-01-01 indoor climate monitoring entry below.
 
 ## Current source of truth
 
@@ -82,12 +80,10 @@ The main runtime files are:
 - `src/calendar_manager.py` for Mawaqit fetching and calendar persistence
 - `src/athan_audio.py` for the persistent audio service and Qur'an playback
 - `src/audio_device.py` for sink and volume handling
-- `src/dashboard_bridge.py` for dashboard state and command forwarding
-- `src/dashboard.qml` for the Qt dashboard shell and fallback popup loading
+- `src/dashboard_client.py` for dashboard state and command forwarding
+- `src/dashboard.qml` for the Qt dashboard shell and popup loading
 - `src/HomeScreen.qml` for the QML Classic home screen
-- `src/ClassicWeb.qml` and `src/classic_web/` for the optional HTML Classic
-  renderer
-- `src/DashboardIcon.qml` and `src/classic_web/icons.js` for shared icons
+- `src/DateIcon.qml`, `src/PrayerIcon.qml`, and `src/WeatherIcon.qml` for icons
 - `user-services/piathan-dashboard.service` for the graphical dashboard
 - `athan.services/athan.service` and `athan.services/athan-audio.service` for
   the scheduler and audio services
@@ -98,25 +94,23 @@ second audio process.
 
 ## Current testing state
 
-The local Python suite has 60 tests with one skipped test. The QML dashboard
-loads in an offscreen Qt test. The HTML Classic renderer was smoke-tested with
-simulated playback commands including play, next, seek, repeat and timer start.
+After restoring QML Classic, the local Python suite ran 66 tests with one
+skipped. On the Pi, the restored dashboard and Athan scheduler and audio
+services were active. A physical-display screenshot showed the classic layout,
+gold playback bar and centered controls. Touch interactions, popup closing,
+timer wheels and album selection still need hands-on verification.
 
-The HTML renderer still needs testing on the Raspberry Pi with the actual Qt
-WebEngine packages, physical HDMI display, touch input, VNC session, audio
-service and cached project data.
+For the year-boundary fix, the calendar and Hijri provider tests passed locally.
+The published 2027 PDF parsed as 365 prayer dates and 365 Hijri dates. Deployment
+and operation on the Pi were not verified in this conversation.
 
 ## Open work
 
-- Complete the Pi trial beside the old installation and verify rollback.
-- Confirm Qt WebEngine and QtWebChannel availability on the Pi.
-- Test every HTML popup with real cached weather, Qur'an library and timer data.
-- Compare the HTML Classic home with the current QML Classic layout on the
-  physical display.
-- Remove the QML popup fallback only after the HTML renderer has passed the Pi
-  trial and the fallback is no longer required.
+- Verify the uncommitted QML dashboard changes locally and on the Pi, including
+  popups, touch input, physical display, VNC, cached data and audio controls.
+- Confirm the year-boundary fix is deployed and fetching on the Pi.
 - Implement the later modern dashboard designs after Classic is stable.
-- Keep installation and deployment scripts aligned with the selected renderer.
+- Keep installation and deployment scripts aligned with the dashboard.
 
 ## Rules for future changes
 
@@ -170,5 +164,46 @@ mixed into one change.
 
 ## Approved history updates
 
-No post-creation entries have been approved yet. The sections above describe
-the project state that existed when this file was created.
+- 2027-01-01: Fixed calendar fetching across the year boundary by explicitly
+  selecting the target year in the public Mawaqit PDF for prayer and Hijri
+  dates. Changed `src/calendar_manager.py`, `src/hijri_provider.py` and their
+  tests. Local provider and calendar tests passed; the actual 2027 PDF parsed
+  with 365 dates for each. Pi deployment and service verification remain open.
+
+- 2027-01-01 (Pi local date): Restored the pre-rebuild QML Classic dashboard
+  and removed the HTML renderer, layout picker and theme picker. Restored
+  `src/dashboard_client.py`, `src/dashboard.qml`, `src/HomeScreen.qml`,
+  `src/WeatherPopup.qml` and the DateIcon, PrayerIcon and WeatherIcon QML
+  components. Removed ClassicWeb, DashboardIcon, dashboard_bridge and
+  classic_web files. Deployed the restored files to the Pi, removed the
+  renderer setting and restarted the dashboard. The dashboard and Athan
+  services were active, and a screenshot confirmed the restored layout.
+  Local suite: 66 tests, one skipped. Touch and popup behavior remain to be
+  checked on the screen. The calendar year-boundary fix was preserved.
+
+### 2027-01-01 — Indoor climate monitoring
+
+Installed and verified the SHT31-D temperature and humidity sensor on Raspberry
+Pi I²C bus 1 at address 0x44.
+
+Implemented and deployed `athan-indoor.service` as an independent systemd
+service with automatic startup and failure recovery.
+
+- Measurements every 30 seconds in `weather/current.json`.
+- Permanent five-minute averages in `weather/history/Mon.YYYY.json`.
+- Daily sunrise and sunset captured from the existing MAWAQIT calendar.
+- Europe/Berlin timezone, leap years, month boundaries and daylight-saving
+  transitions supported.
+- Runtime weather measurements excluded from Git.
+
+Added `src/sht31.py`, `src/indoor_service.py`, `athan.services/athan-indoor.service`,
+`test/test_sht31.py` and `test/test_indoor_service.py`. Updated `.gitignore`.
+
+All 10 targeted local tests passed. Live Pi measurements, service operation and
+monthly archive creation were verified. Startup after an actual reboot remains
+unverified.
+
+**Next work** includes implementing the indoor climate dashboard header and
+historical graph popup using the approved Classic design, with synchronized
+temperature and humidity graphs, minimum/average/maximum statistics, selectable
+historical periods and permanent monthly archive access.
